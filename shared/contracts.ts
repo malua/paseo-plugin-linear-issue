@@ -209,6 +209,11 @@ export const preferences = defineSettings({
      * daemon refuses them, whatever a client sends.
      */
     readOnly: z.boolean().default(false),
+    /**
+     * Push a Paseo notification for each new unread Linear notification. The daemon asks Linear
+     * every minute while this is on.
+     */
+    inboxNotify: z.boolean().default(false),
   }),
 });
 export type Preferences = z.output<typeof preferences.schema>;

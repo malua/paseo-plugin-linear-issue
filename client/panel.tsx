@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { Icon, Loading, Markdown, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, Text, View } from "react-native";
 import { z } from "zod";
 import type { Issue, IssueComment } from "../shared/contracts";
 import { splitImages } from "../shared/markdown";
@@ -18,7 +18,7 @@ import {
   useWorkspaceIssue,
 } from "./data";
 import { Composer } from "./composer";
-import { COMMENT, useDrafts, type Drafts } from "./drafts";
+import { COMMENT, useDrafts, useLocalDrafts, type Drafts } from "./drafts";
 import { ago } from "./format";
 import { ChoiceModal, IssueSearch } from "./search";
 import { Avatar, makeStyles, type Styles } from "./styles";
@@ -312,7 +312,8 @@ function IssueView({
   drafts: Drafts;
   refreshing: boolean;
   refresh(): void;
-  changeLink(): void;
+  /** Without it, the tab offers no linking: the inbox shows issues outside any workspace. */
+  changeLink?(): void;
 }) {
   const toast = useToast();
   const open = (url: string) => void openExternalUrl(url).catch((error) => toast.error(errorMessage(error)));
@@ -341,14 +342,16 @@ function IssueView({
           {issue.team.name} › {issue.identifier}
         </Text>
         <View style={styles.row}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Link another issue, or unlink this one"
-            style={styles.iconButton}
-            onPress={changeLink}
-          >
-            <Icon name="Link2" size={16} color={theme.colors.foregroundMuted} />
-          </Pressable>
+          {changeLink ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Link another issue, or unlink this one"
+              style={styles.iconButton}
+              onPress={changeLink}
+            >
+              <Icon name="Link2" size={16} color={theme.colors.foregroundMuted} />
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Refresh"
@@ -610,5 +613,54 @@ export function IssuePanel({
         changeLink={() => setChanging(true)}
       />
     </ScrollView>
+  );
+}
+
+/**
+ * The issue as the tab shows it, with its status, assignee and comments, for places outside a
+ * workspace like the inbox. Fetched again every minute while shown.
+ */
+export function IssueDetail({
+  hostId,
+  identifier,
+  theme,
+  compact,
+}: {
+  hostId: string;
+  identifier: string;
+  theme: PluginTheme;
+  compact: boolean;
+}) {
+  const query = useIssue(hostId, identifier, { poll: true });
+  const drafts = useLocalDrafts();
+  const styles = useMemo(() => makeStyles(theme, compact), [theme, compact]);
+  if (query.isPending)
+    return (
+      <View style={{ padding: 24, alignItems: "center" }}>
+        <ActivityIndicator color={theme.colors.foregroundMuted} />
+      </View>
+    );
+  if (query.isError)
+    return (
+      <View style={styles.content}>
+        <Text style={{ color: theme.colors.statusDanger, fontSize: 13 }}>{errorMessage(query.error)}</Text>
+      </View>
+    );
+  if (!query.data)
+    return (
+      <View style={styles.content}>
+        <Text style={styles.muted}>Linear has no issue {identifier}, or this API key can't see it.</Text>
+      </View>
+    );
+  return (
+    <IssueView
+      issue={query.data}
+      hostId={hostId}
+      styles={styles}
+      theme={theme}
+      drafts={drafts}
+      refreshing={query.isFetching}
+      refresh={() => void query.refetch()}
+    />
   );
 }

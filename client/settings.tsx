@@ -159,6 +159,18 @@ export function AccountSettings({ theme, host }: PluginSurfaceProps) {
           />
         </SettingsCard>
       </SettingsSection>
+
+      <SettingsSection title="Linear inbox">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Notify me of new notifications"
+            hint="A Paseo notification for each new unread notification in your Linear inbox; tapping it opens the inbox. The daemon asks Linear every minute while this is on. Paseo's own notification settings apply."
+            value={settings.status === "ready" && settings.values.inboxNotify}
+            disabled={settings.status !== "ready" || settings.saving}
+            onValueChange={(inboxNotify) => save({ inboxNotify })}
+          />
+        </SettingsCard>
+      </SettingsSection>
     </View>
   );
 }

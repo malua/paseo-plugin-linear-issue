@@ -15,7 +15,10 @@ import {
   type Member,
 } from "./shared/contracts";
 import { MAX_UPLOAD_BYTES, unframe } from "./shared/upload";
+import { inboxActionRpc, inboxRpc, unreadCountRpc } from "./shared/inbox";
+import { inbox } from "./server/inbox";
 import { linear, type Viewer } from "./server/linear";
+import { startNotifier } from "./server/notify";
 import { jsonFile } from "./server/store";
 
 /** How long the account and its team keys are trusted before Linear is asked again. */
@@ -152,5 +155,28 @@ export default function contribute(server: PluginServerContext) {
     ),
   );
 
-  return () => {};
+  server.handle(inboxRpc, async ({ view }) => inbox(await requireKey()).list(view));
+
+  server.handle(unreadCountRpc, async () => {
+    const key = await currentKey();
+    return key ? inbox(key.apiKey).unreadCount() : { count: 0, more: false };
+  });
+
+  server.handle(inboxActionRpc, async ({ action, ids, issueIds, until }) => {
+    await requireWritable();
+    const client = inbox(await requireKey());
+    if (action === "unsubscribe") return client.act(action, issueIds);
+    return client.act(action, ids, { until });
+  });
+
+  const stopNotifier = startNotifier({
+    enabled: async () => {
+      const state = await settings.read();
+      return state.status === "ready" && state.values.inboxNotify;
+    },
+    apiKey: async () => (await currentKey())?.apiKey ?? null,
+    notifications: server.notifications,
+  });
+
+  return () => stopNotifier();
 }

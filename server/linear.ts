@@ -78,8 +78,17 @@ export interface Viewer {
   teamKeys: string[];
 }
 
-export function linear(apiKey: string, request: typeof fetch = fetch) {
-  async function graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+/**
+ * Runs Linear GraphQL with the key, and turns its errors into readable `LinearError`s. With
+ * `partial`, an answer that has data despite errors is returned as it is: in a request of several
+ * mutations, a failed one is null and the others still count.
+ */
+export function graphqlClient(apiKey: string, request: typeof fetch = fetch) {
+  return async function graphql<T>(
+    query: string,
+    variables: Record<string, unknown> = {},
+    { partial = false }: { partial?: boolean } = {},
+  ): Promise<T> {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     const response = await request(ENDPOINT, {
@@ -97,13 +106,18 @@ export function linear(apiKey: string, request: typeof fetch = fetch) {
       data?: T;
       errors?: { message: string; extensions?: { code?: string } }[];
     } | null;
+    if (partial && body?.data && Object.values(body.data).some((value) => value !== null)) return body.data;
     if (body?.errors?.length) {
       const text = body.errors.map((error) => error.message).join("; ");
       throw new LinearError(/authenticat/i.test(text) ? httpMessage(401) : text);
     }
     if (!response.ok || !body?.data) throw new LinearError(httpMessage(response.status));
     return body.data;
-  }
+  };
+}
+
+export function linear(apiKey: string, request: typeof fetch = fetch) {
+  const graphql = graphqlClient(apiKey, request);
 
   return {
     async viewer(): Promise<Viewer> {

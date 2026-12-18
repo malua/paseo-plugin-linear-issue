@@ -1,4 +1,5 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { INBOX_SCREEN, InboxSidebarItem, inboxScreen } from "./client/inbox";
 import { panelParams, IssuePanel } from "./client/panel";
 import { issuePill } from "./client/pill";
 import { AccountSettings } from "./client/settings";
@@ -10,6 +11,18 @@ import { workspaceIssue } from "./shared/identifier";
 
 export default function contribute(client: PluginClientContext) {
   const removers = [
+    client.addScreen({ id: INBOX_SCREEN, title: "Linear inbox", Component: inboxScreen(client) }),
+    client.addSidebarHeaderItem({ id: INBOX_SCREEN, title: "Linear inbox", Component: InboxSidebarItem }),
+    client.addCommandCenterItem({
+      id: "open-inbox",
+      title: "Open the Linear inbox",
+      icon: "Inbox",
+      keywords: ["linear", "inbox", "notifications"],
+      context: "global",
+      onSelect({ openScreen }) {
+        openScreen({ screenId: INBOX_SCREEN });
+      },
+    }),
     client.addWorkspacePanel({
       id: PANEL_ID,
       title: "Linear issue",

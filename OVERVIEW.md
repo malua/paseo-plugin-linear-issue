@@ -19,6 +19,28 @@ each is stored in Linear and lands in the comment as a link, images as pictures.
 with the tab, per issue and per reply box, through tab switches and app restarts; while there is
 some, the tab shows its unsaved dot and asks before it closes.
 
+## Linear inbox
+
+**Linear inbox** in the sidebar opens your Linear notifications, the way Linear's inbox groups them,
+with the number of unread ones beside it. **Inbox**, **Unread**, **Snoozed** and **Archive** switch
+between the inbox, its unread part, what you snoozed, and what you archived in the last 30 days. The
+filters narrow the list by Linear's categories (mentions, assignments, comments and replies, status
+changes, reviews, triage, reactions and the rest, each with its count) and by team, and the box above
+them by issue, title, person or text. The list shows newest or oldest first, and unread first on
+request. The inbox fetches again every minute while it's open, and on **Refresh**.
+
+Picking a notification marks it read, as Linear does, and shows what happened with the comment or
+update it is about. A notification about an issue shows the whole issue below it, as the tab does, so
+you can change its status or assignee and comment from the inbox. From there you can mark it unread,
+snooze it (in an hour, this evening, tomorrow or next week), archive it, unarchive or unsnooze it,
+unsubscribe from the issue, open it in Linear, or open the workspace about the issue with its tab.
+The toolbar marks every notification shown as read, or archives the read ones shown. Read-only hides
+all of these and leaves notifications unread.
+
+**Notify me of new notifications**, off by default, sends a Paseo notification for each new unread
+Linear notification; tapping it opens the inbox at it. Several at once come as one. The daemon asks
+Linear every minute while this is on, and Paseo's own notification settings apply.
+
 ## How an issue is found
 
 An issue linked by hand comes first. Otherwise the first identifier in the workspace's title links
@@ -59,11 +81,16 @@ storage address Linear gives for each one.
 Images stored by Linear are shown through links Linear signs for one hour, so the app needs no key
 to load them. A link made by hand is stored on the workspace, as its `linear-issue.identifier`
 metadata, so every device sees it. The workspaces whose tab was opened on its own are remembered in
-`plugin-data/linear-issue/auto-opened.json`.
+`plugin-data/linear-issue/auto-opened.json`. Notifications aren't stored: the inbox asks Linear each
+time.
 
 - Comments can't be edited or deleted here.
 - Files can't be attached in the iOS and Android apps, and a file may be 20 MB at most.
 - A mentioned person is notified only when the text after `@` is their Linear user name, which the
   suggestions fill in.
+- The inbox lists the latest 300 groups; older ones are in Linear's inbox. Snoozed ones are found
+  among the 250 notifications changed last, since Linear's API can't ask for snoozed ones directly.
+- Notifications about pull requests and posts open Linear's inbox: Linear's API doesn't say which
+  pull request or post they are about.
 - One issue per workspace.
 - A comment shows its replies one level deep.

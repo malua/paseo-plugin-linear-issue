@@ -88,3 +88,27 @@ function prune(state: State): State {
     if (Object.keys(own).length) drafts[identifier] = own;
   return { drafts };
 }
+
+/**
+ * Drafts kept while the issue is shown, for places without a tab like the inbox's reading pane:
+ * they go when another notification is picked.
+ */
+export function useLocalDrafts(): Drafts {
+  const [state, setState] = useState<Record<string, string>>({});
+  const change = useCallback((key: string, edit: (text: string | undefined) => string | undefined) => {
+    setState((current) => {
+      const next = { ...current };
+      const text = edit(current[key]);
+      if (text === undefined) delete next[key];
+      else next[key] = text;
+      return next;
+    });
+  }, []);
+  const get = useCallback((key: string) => state[key], [state]);
+  const set = useCallback((key: string, text: string | undefined) => change(key, () => text), [change]);
+  const restore = useCallback(
+    (key: string, text: string) => change(key, (current) => (current?.trim() ? current : text)),
+    [change],
+  );
+  return { get, set, restore };
+}
