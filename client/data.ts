@@ -1,12 +1,21 @@
-import { useRpc, useWorkspace } from "@getpaseo/plugin/client";
-import { useQuery } from "@tanstack/react-query";
-import { connectionRpc, issueRpc } from "../shared/contracts";
-import { firstIdentifier } from "../shared/identifier";
+import { usePaseo, useRpc, useWorkspace } from "@getpaseo/plugin/client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import {
+  connectionRpc,
+  issueRpc,
+  LINK_KEY,
+  searchRpc,
+  updateIssueRpc,
+  type Issue,
+} from "../shared/contracts";
+import { workspaceIssue, type WorkspaceIssue } from "../shared/identifier";
 
 // The app shares one query cache between its plugins and hosts: keys start with the host.
 export const keys = {
   connection: (hostId: string) => [hostId, "linear-issue", "connection"],
   issue: (hostId: string, identifier: string) => [hostId, "linear-issue", "issue", identifier],
+  search: (hostId: string, query: string) => [hostId, "linear-issue", "search", query],
 };
 
 /** How often an open issue is fetched again. */
@@ -33,14 +42,75 @@ export function useIssue(hostId: string, identifier: string | null, options: { p
 }
 
 /**
- * The issue a workspace is about: the first identifier in its title whose team exists in the
- * connected Linear workspace. Null without a key, before the teams are known, or without one.
+ * The issue a workspace is about: the one linked by hand, else the first identifier in its title
+ * whose team exists in the connected Linear workspace. None without a key or before the teams are
+ * known.
  */
-export function useWorkspaceIssue(hostId: string, workspaceId: string): string | null {
+export function useWorkspaceIssue(hostId: string, workspaceId: string): WorkspaceIssue {
   const title = useWorkspace(workspaceId, (workspace) => workspace.title || workspace.name);
+  const link = useWorkspace(workspaceId, (workspace) => workspace.metadata?.[LINK_KEY]);
   const { data } = useConnection(hostId);
-  if (!data?.teamKeys.length) return null;
-  return firstIdentifier(title, data.teamKeys);
+  if (!data?.teamKeys.length) return { identifier: null, source: null };
+  return workspaceIssue(title, link, data.teamKeys);
+}
+
+/**
+ * Links the workspace to an issue by hand: an identifier, `false` for none even when the title
+ * names one. The link is stored on the workspace, so every client sees it.
+ */
+export function useSetLink(workspaceId: string) {
+  const paseo = usePaseo();
+  return useCallback(
+    (identifier: string | false) => paseo.workspaces.ref(workspaceId).setMetadata({ [LINK_KEY]: identifier }),
+    [paseo, workspaceId],
+  );
+}
+
+export function useSearch(hostId: string, query: string) {
+  const search = useRpc(searchRpc);
+  return useQuery({
+    queryKey: keys.search(hostId, query),
+    queryFn: async () => (await search({ query })).issues,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  });
+}
+
+type Change = { stateId: string } | { assignee: "me" | null };
+
+/**
+ * Changes the issue's status or assignee. The pill and the tab show the change at once; Linear's
+ * answer replaces it, and a failure puts the issue back.
+ */
+export function useUpdateIssue(hostId: string, issue: Issue) {
+  const update = useRpc(updateIssueRpc);
+  const queries = useQueryClient();
+  const me = useConnection(hostId).data?.viewer?.name ?? "You";
+  const key = keys.issue(hostId, issue.identifier);
+  return useMutation({
+    mutationFn: async (change: Change) => (await update({ identifier: issue.identifier, ...change })).issue,
+    onMutate: async (change) => {
+      await queries.cancelQueries({ queryKey: key });
+      const before = queries.getQueryData<Issue | null>(key);
+      if (before) queries.setQueryData<Issue>(key, optimistic(before, change, me));
+      return { before };
+    },
+    onError: (_error, _change, context) => {
+      if (context?.before) queries.setQueryData(key, context.before);
+    },
+    onSuccess: (updated) => {
+      if (updated) queries.setQueryData(key, updated);
+    },
+  });
+}
+
+function optimistic(issue: Issue, change: Change, me: string): Issue {
+  if ("stateId" in change) {
+    const state = issue.team.states.find((candidate) => candidate.id === change.stateId);
+    return state ? { ...issue, state } : issue;
+  }
+  if (change.assignee === null) return { ...issue, assignee: null };
+  return issue.assignee?.isMe ? issue : { ...issue, assignee: { name: me, avatarUrl: null, isMe: true } };
 }
 
 export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));

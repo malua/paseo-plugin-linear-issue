@@ -6,6 +6,8 @@ import {
   preferences,
   removeKeyRpc,
   saveKeyRpc,
+  searchRpc,
+  updateIssueRpc,
   type Connection,
 } from "./shared/contracts";
 import { linear, type Viewer } from "./server/linear";
@@ -48,8 +50,8 @@ export default function contribute(server: PluginServerContext) {
     const key = await currentKey();
     if (!key) return { source: null, viewer: null, teamKeys: [], error: null };
     try {
-      const { teamKeys, ...viewer } = await viewerFor(key.apiKey);
-      return { source: key.source, viewer, teamKeys, error: null };
+      const { teamKeys, name, email, workspace } = await viewerFor(key.apiKey);
+      return { source: key.source, viewer: { name, email, workspace }, teamKeys, error: null };
     } catch (error) {
       return { source: key.source, viewer: null, teamKeys: [], error: message(error) };
     }
@@ -72,11 +74,30 @@ export default function contribute(server: PluginServerContext) {
     return connection();
   });
 
-  server.handle(issueRpc, async ({ identifier }) => {
+  async function requireKey(): Promise<string> {
     const key = await currentKey();
     if (!key) throw new Error("Add a Linear API key in Settings, Plugins, Linear issue.");
-    return { issue: await linear(key.apiKey).issue(identifier.toUpperCase()) };
+    return key.apiKey;
+  }
+
+  server.handle(issueRpc, async ({ identifier }) => ({
+    issue: await linear(await requireKey()).issue(identifier.toUpperCase()),
+  }));
+
+  server.handle(updateIssueRpc, async ({ identifier, stateId, assignee }) => {
+    const apiKey = await requireKey();
+    const viewer = await viewerFor(apiKey);
+    const input: { stateId?: string; assigneeId?: string | null } = {};
+    if (stateId) input.stateId = stateId;
+    if (assignee === "me") input.assigneeId = viewer.id;
+    if (assignee === null) input.assigneeId = null;
+    if (!Object.keys(input).length) throw new Error("Nothing to change");
+    return { issue: await linear(apiKey).update(identifier.toUpperCase(), input, viewer.id) };
   });
+
+  server.handle(searchRpc, async ({ query }) => ({
+    issues: await linear(await requireKey()).search(query),
+  }));
 
   server.handle(claimAutoOpenRpc, ({ workspaceId }) =>
     autoOpened.change<{ first: boolean }>((ids) =>

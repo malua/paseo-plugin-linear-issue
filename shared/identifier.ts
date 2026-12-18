@@ -34,3 +34,28 @@ function trimKey(text: string, index: number, key: string, known: Set<string> | 
 /** The first identifier in `text`, or null. */
 export const firstIdentifier = (text: string | null | undefined, teamKeys?: readonly string[]) =>
   findIdentifiers(text, teamKeys)[0] ?? null;
+
+const SINGLE = /^[A-Z][A-Z0-9]{0,9}-[1-9]\d{0,6}$/;
+
+/** Where a workspace's issue comes from: linked by hand, named in its title, or neither. */
+export interface WorkspaceIssue {
+  identifier: string | null;
+  source: "link" | "title" | null;
+}
+
+/**
+ * The issue a workspace is about. A link stored in its metadata wins: an identifier links that
+ * issue, `false` means none even when the title names one. Without a link, the first identifier
+ * in the title whose team exists.
+ */
+export function workspaceIssue(
+  title: string | null | undefined,
+  link: unknown,
+  teamKeys?: readonly string[],
+): WorkspaceIssue {
+  if (link === false) return { identifier: null, source: "link" };
+  if (typeof link === "string" && SINGLE.test(link.toUpperCase()))
+    return { identifier: link.toUpperCase(), source: "link" };
+  const identifier = firstIdentifier(title, teamKeys);
+  return { identifier, source: identifier ? "title" : null };
+}

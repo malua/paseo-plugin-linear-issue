@@ -1,4 +1,4 @@
-import type { Issue } from "../shared/contracts";
+import type { FoundIssue, Issue, IssueState } from "../shared/contracts";
 
 const ENDPOINT = "https://api.linear.app/graphql";
 /** How long links to images in Linear's storage work without a key. */
@@ -15,10 +15,10 @@ function httpMessage(status: number): string {
 
 const USER = "name avatarUrl";
 const ISSUE_FIELDS = `
-  id identifier title url description priority priorityLabel createdAt updatedAt
-  state { name color type }
-  team { key name }
-  assignee { ${USER} }
+  id identifier title url description priority priorityLabel branchName createdAt updatedAt
+  state { id name color type }
+  team { key name states(first: 100) { nodes { id name color type position } } }
+  assignee { id ${USER} }
   creator { ${USER} }
   project { name url }
   parent { identifier title url }
@@ -42,7 +42,9 @@ interface RawAttachment {
   metadata: Record<string, unknown> | null;
 }
 
-interface RawIssue extends Omit<Issue, "labels" | "attachments" | "comments"> {
+interface RawIssue extends Omit<Issue, "team" | "assignee" | "labels" | "attachments" | "comments"> {
+  team: { key: string; name: string; states: { nodes: RawState[] } };
+  assignee: (RawUser & { id: string }) | null;
   labels: { nodes: Issue["labels"] };
   attachments: { nodes: RawAttachment[] };
   comments: {
@@ -58,7 +60,15 @@ interface RawIssue extends Omit<Issue, "labels" | "attachments" | "comments"> {
   };
 }
 
+interface RawState extends IssueState {
+  position: number;
+}
+
+/** Linear's order of state types, as its status menu lists them. */
+const STATE_TYPES = ["triage", "backlog", "unstarted", "started", "completed", "canceled", "duplicate"];
+
 export interface Viewer {
+  id: string;
   name: string;
   email: string;
   workspace: string;
@@ -95,11 +105,12 @@ export function linear(apiKey: string, request: typeof fetch = fetch) {
   return {
     async viewer(): Promise<Viewer> {
       const data = await graphql<{
-        viewer: { name: string; email: string };
+        viewer: { id: string; name: string; email: string };
         organization: { name: string };
         teams: { nodes: { key: string }[] };
-      }>("query { viewer { name email } organization { name } teams(first: 250) { nodes { key } } }");
+      }>("query { viewer { id name email } organization { name } teams(first: 250) { nodes { key } } }");
       return {
+        id: data.viewer.id,
         name: data.viewer.name,
         email: data.viewer.email,
         workspace: data.organization.name,
@@ -109,21 +120,74 @@ export function linear(apiKey: string, request: typeof fetch = fetch) {
 
     /** The issue with this identifier, or null when this account can't see one. */
     async issue(identifier: string): Promise<Issue | null> {
-      const data = await graphql<{ issue: RawIssue | null }>(
-        `query($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } }`,
+      const data = await graphql<{ issue: RawIssue | null; viewer: { id: string } }>(
+        `query($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } viewer { id } }`,
         { id: identifier },
       ).catch((error) => {
-        if (error instanceof LinearError && /not found|entity/i.test(error.message)) return { issue: null };
+        if (error instanceof LinearError && /not found|entity/i.test(error.message))
+          return { issue: null, viewer: { id: "" } };
         throw error;
       });
-      return data.issue ? toIssue(data.issue) : null;
+      return data.issue ? toIssue(data.issue, data.viewer.id) : null;
+    },
+
+    /**
+     * Changes the issue's status, assignee or both. `assigneeId: null` unassigns. Returns the issue
+     * as it is afterwards.
+     */
+    async update(
+      identifier: string,
+      input: { stateId?: string; assigneeId?: string | null },
+      viewerId: string,
+    ): Promise<Issue> {
+      const data = await graphql<{ issueUpdate: { success: boolean; issue: RawIssue | null } }>(
+        `mutation($id: String!, $input: IssueUpdateInput!) {
+          issueUpdate(id: $id, input: $input) { success issue { ${ISSUE_FIELDS} } }
+        }`,
+        { id: identifier, input },
+      );
+      if (!data.issueUpdate.success || !data.issueUpdate.issue)
+        throw new LinearError("Linear didn't save the change");
+      return toIssue(data.issueUpdate.issue, viewerId);
+    },
+
+    /** Issues matching `term`; with an empty term, the open ones assigned to the account. */
+    async search(term: string): Promise<FoundIssue[]> {
+      const fields = "nodes { identifier title branchName state { name color type } }";
+      if (!term.trim()) {
+        const data = await graphql<{ viewer: { assignedIssues: { nodes: FoundIssue[] } } }>(
+          `query { viewer { assignedIssues(first: 20, orderBy: updatedAt,
+            filter: { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }) { ${fields} } } }`,
+        );
+        return data.viewer.assignedIssues.nodes;
+      }
+      const data = await graphql<{ searchIssues: { nodes: FoundIssue[] } }>(
+        `query($term: String!) { searchIssues(term: $term, first: 20) { ${fields} } }`,
+        { term: term.trim() },
+      );
+      return data.searchIssues.nodes;
     },
   };
 }
 
-export function toIssue(raw: RawIssue): Issue {
+export function sortStates(states: RawState[]): IssueState[] {
+  const rank = (type: string) => {
+    const index = STATE_TYPES.indexOf(type);
+    return index < 0 ? STATE_TYPES.length : index;
+  };
+  return [...states]
+    .sort((a, b) => rank(a.type) - rank(b.type) || a.position - b.position)
+    .map(({ id, name, color, type }) => ({ id, name, color, type }));
+}
+
+export function toIssue(raw: RawIssue, viewerId: string): Issue {
+  const { assignee } = raw;
   return {
     ...raw,
+    team: { key: raw.team.key, name: raw.team.name, states: sortStates(raw.team.states.nodes) },
+    assignee: assignee
+      ? { name: assignee.name, avatarUrl: assignee.avatarUrl, isMe: !!viewerId && assignee.id === viewerId }
+      : null,
     labels: raw.labels.nodes,
     attachments: links(raw.attachments.nodes),
     comments: raw.comments.nodes

@@ -39,6 +39,9 @@ export const removeKeyRpc = defineRpc({
 
 const user = z.object({ name: z.string(), avatarUrl: z.string().nullable() });
 
+const state = z.object({ id: z.string(), name: z.string(), color: z.string(), type: z.string() });
+export type IssueState = z.infer<typeof state>;
+
 const comment = z.object({
   id: z.string(),
   body: z.string(),
@@ -58,11 +61,19 @@ const issue = z.object({
   url: z.string(),
   /** Markdown. Images in Linear's storage come with links that work without a key for an hour. */
   description: z.string().nullable(),
-  state: z.object({ name: z.string(), color: z.string(), type: z.string() }),
+  state,
   priority: z.number(),
   priorityLabel: z.string(),
-  team: z.object({ key: z.string(), name: z.string() }),
-  assignee: user.nullable(),
+  /** The branch name Linear suggests, which links a pull request on it to the issue. */
+  branchName: z.string(),
+  team: z.object({
+    key: z.string(),
+    name: z.string(),
+    /** The team's workflow states in Linear's order: triage, backlog, todo, started, done, canceled. */
+    states: z.array(state),
+  }),
+  /** `isMe` when the API key's account is the assignee. */
+  assignee: user.extend({ isMe: z.boolean() }).nullable(),
   creator: user.nullable(),
   project: z.object({ name: z.string(), url: z.string() }).nullable(),
   parent: z.object({ identifier: z.string(), title: z.string(), url: z.string() }).nullable(),
@@ -89,6 +100,42 @@ export const issueRpc = defineRpc({
   output: z.object({ issue: issue.nullable() }),
 });
 
+/** Changes the issue's status or assignee, and returns it as it is now. */
+export const updateIssueRpc = defineRpc({
+  name: "linear-issue.issue.update",
+  input: z.object({
+    identifier: z.string().min(1),
+    stateId: z.string().optional(),
+    /** `me` assigns the API key's account, `null` unassigns. */
+    assignee: z.literal("me").nullable().optional(),
+  }),
+  output: z.object({ issue: issue.nullable() }),
+});
+
+const found = z.object({
+  identifier: z.string(),
+  title: z.string(),
+  state: state.omit({ id: true }),
+  branchName: z.string(),
+});
+export type FoundIssue = z.infer<typeof found>;
+
+/**
+ * Issues whose title, description or identifier match `query`. An empty query lists the open
+ * issues assigned to the API key's account, most recently updated first.
+ */
+export const searchRpc = defineRpc({
+  name: "linear-issue.search",
+  input: z.object({ query: z.string() }),
+  output: z.object({ issues: z.array(found) }),
+});
+
+/**
+ * The workspace metadata key that links a workspace to an issue by hand. An identifier wins over
+ * the title; `false` means no issue, even when the title names one.
+ */
+export const LINK_KEY = "linear-issue.identifier";
+
 /**
  * Records that the issue tab was opened on its own in this workspace, so it opens once: closing it
  * keeps it closed. `first` is true only for the call that recorded it.
@@ -114,6 +161,8 @@ export const preferences = defineSettings({
      * once per workspace.
      */
     autoOpen: z.boolean().default(false),
+    /** Show a Link issue pill above the chats of workspaces without an issue. */
+    linkPill: z.boolean().default(true),
   }),
 });
 export type Preferences = z.output<typeof preferences.schema>;

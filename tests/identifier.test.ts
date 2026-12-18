@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findIdentifiers, firstIdentifier } from "../shared/identifier";
+import { findIdentifiers, firstIdentifier, workspaceIssue } from "../shared/identifier";
 
 test("finds an identifier anywhere in a title", () => {
   assert.equal(firstIdentifier("Venue filter in messaging tool EC-2588"), "EC-2588");
@@ -25,4 +25,16 @@ test("keeps only known team keys when given", () => {
 
 test("lists each identifier once, in order", () => {
   assert.deepEqual(findIdentifiers("EC-1 and COD-2, again EC-1"), ["EC-1", "COD-2"]);
+});
+
+test("a link in the workspace's metadata wins over its title", () => {
+  const teams = ["COD", "EC"];
+  assert.deepEqual(workspaceIssue("Fix EC-1", "cod-7", teams), { identifier: "COD-7", source: "link" });
+  assert.deepEqual(workspaceIssue("Fix EC-1", false, teams), { identifier: null, source: "link" });
+  assert.deepEqual(workspaceIssue("Fix EC-1", undefined, teams), { identifier: "EC-1", source: "title" });
+  assert.deepEqual(workspaceIssue("Fix EC-1", "not an issue", teams), {
+    identifier: "EC-1",
+    source: "title",
+  });
+  assert.deepEqual(workspaceIssue("Cleanup", null, teams), { identifier: null, source: null });
 });

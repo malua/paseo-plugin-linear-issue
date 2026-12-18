@@ -6,8 +6,9 @@ import { Image, Pressable, Text, View } from "react-native";
 import { z } from "zod";
 import type { Issue, IssueComment } from "../shared/contracts";
 import { splitImages } from "../shared/markdown";
-import { errorMessage, useConnection, useIssue, useWorkspaceIssue } from "./data";
+import { errorMessage, useConnection, useIssue, useSetLink, useUpdateIssue, useWorkspaceIssue } from "./data";
 import { ago } from "./format";
+import { ChoiceModal, IssueSearch } from "./search";
 
 export const panelParams = z.object({ identifier: z.string().optional() });
 type Params = z.infer<typeof panelParams>;
@@ -85,6 +86,45 @@ function Chip({ styles, color, children }: { styles: Styles; color?: string; chi
         {children}
       </Text>
     </View>
+  );
+}
+
+/** A chip that opens a menu, with a chevron to say so. */
+function MenuChip({
+  styles,
+  theme,
+  color,
+  label,
+  hint,
+  busy,
+  onPress,
+}: {
+  styles: Styles;
+  theme: PluginTheme;
+  color?: string;
+  label: string;
+  hint: string;
+  busy?: boolean;
+  onPress(): void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. ${hint}`}
+      accessibilityState={{ busy: !!busy }}
+      onPress={onPress}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+        styles.chip,
+        (pressed || hovered) && { backgroundColor: theme.colors.surface2 },
+        busy && { opacity: 0.6 },
+      ]}
+    >
+      {color ? <Dot color={color} /> : null}
+      <Text style={styles.chipText} numberOfLines={1}>
+        {label}
+      </Text>
+      <Icon name="ChevronDown" size={12} color={theme.colors.foregroundMuted} />
+    </Pressable>
   );
 }
 
@@ -211,19 +251,35 @@ function Comments({ issue, styles, theme }: { issue: Issue; styles: Styles; them
 
 function IssueView({
   issue,
+  hostId,
   styles,
   theme,
   refreshing,
   refresh,
+  changeLink,
 }: {
   issue: Issue;
+  hostId: string;
   styles: Styles;
   theme: PluginTheme;
   refreshing: boolean;
   refresh(): void;
+  changeLink(): void;
 }) {
   const toast = useToast();
   const open = (url: string) => void openExternalUrl(url).catch((error) => toast.error(errorMessage(error)));
+  const update = useUpdateIssue(hostId, issue);
+  const [menu, setMenu] = useState<"status" | "assignee" | null>(null);
+  const change = (input: Parameters<typeof update.mutate>[0]) =>
+    update.mutate(input, { onError: (error) => toast.error(errorMessage(error)) });
+  const assigneeChoices = [
+    ...(issue.assignee?.isMe
+      ? []
+      : [{ key: "me", label: "Assign to me", icon: "UserCheck", onPress: () => change({ assignee: "me" }) }]),
+    ...(issue.assignee
+      ? [{ key: "none", label: "Unassign", icon: "UserX", onPress: () => change({ assignee: null }) }]
+      : []),
+  ];
   return (
     <View style={styles.content}>
       <View style={[styles.row, { justifyContent: "space-between" }]}>
@@ -231,6 +287,14 @@ function IssueView({
           {issue.team.name} › {issue.identifier}
         </Text>
         <View style={styles.row}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Link another issue, or unlink this one"
+            style={styles.iconButton}
+            onPress={changeLink}
+          >
+            <Icon name="Link2" size={16} color={theme.colors.foregroundMuted} />
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Refresh"
@@ -260,11 +324,30 @@ function IssueView({
       </Text>
 
       <View style={styles.wrap}>
-        <Chip styles={styles} color={issue.state.color}>
-          {issue.state.name}
-        </Chip>
+        <MenuChip
+          styles={styles}
+          theme={theme}
+          color={issue.state.color}
+          label={issue.state.name}
+          hint="Change the status"
+          busy={update.isPending}
+          onPress={() => setMenu("status")}
+        />
         {issue.priority ? <Chip styles={styles}>{issue.priorityLabel}</Chip> : null}
-        <Chip styles={styles}>{issue.assignee?.name ?? "Unassigned"}</Chip>
+        <MenuChip
+          styles={styles}
+          theme={theme}
+          label={
+            issue.assignee
+              ? issue.assignee.isMe
+                ? `${issue.assignee.name} (you)`
+                : issue.assignee.name
+              : "Unassigned"
+          }
+          hint="Change the assignee"
+          busy={update.isPending}
+          onPress={() => setMenu("assignee")}
+        />
         {issue.project ? <Chip styles={styles}>{issue.project.name}</Chip> : null}
         {issue.labels.map((label) => (
           <Chip key={label.name} styles={styles} color={label.color}>
@@ -326,6 +409,28 @@ function IssueView({
 
       <View style={styles.divider} />
       <Comments issue={issue} styles={styles} theme={theme} />
+      <ChoiceModal
+        theme={theme}
+        title="Status"
+        open={menu === "status"}
+        onClose={() => setMenu(null)}
+        choices={issue.team.states.map((state) => ({
+          key: state.id,
+          label: state.name,
+          color: state.color,
+          selected: state.id === issue.state.id,
+          onPress: () => {
+            if (state.id !== issue.state.id) change({ stateId: state.id });
+          },
+        }))}
+      />
+      <ChoiceModal
+        theme={theme}
+        title="Assignee"
+        open={menu === "assignee"}
+        onClose={() => setMenu(null)}
+        choices={assigneeChoices}
+      />
       <Text style={styles.muted}>
         Created {ago(issue.createdAt)}
         {issue.creator ? ` by ${issue.creator.name}` : ""} · updated {ago(issue.updatedAt)}
@@ -344,16 +449,21 @@ export function IssuePanel({
   tab,
   openScreen,
 }: PluginWorkspacePanelProps<Params>) {
-  const fromTitle = useWorkspaceIssue(host.id, workspaceId);
-  const identifier = params.identifier ?? fromTitle;
+  const workspace = useWorkspaceIssue(host.id, workspaceId);
+  // the workspace decides; the tab's own identifier only counts until the workspace's is known
+  const identifier = workspace.source ? workspace.identifier : (params.identifier ?? null);
   const connection = useConnection(host.id);
   const query = useIssue(host.id, identifier, { poll: true });
+  const setLink = useSetLink(workspaceId);
+  const [changing, setChanging] = useState(false);
   const styles = useMemo(() => makeStyles(theme, layout.compact), [theme, layout.compact]);
   const { setTitle } = tab;
   useEffect(() => {
     setTitle(identifier);
   }, [identifier, setTitle]);
+  useEffect(() => setChanging(false), [identifier]);
 
+  const toast = useToast();
   const message = (text: string, action?: { label: string; onPress(): void }) => (
     <View style={[styles.screen, styles.center]}>
       <Text style={[styles.muted, { textAlign: "center" }]}>{text}</Text>
@@ -367,20 +477,70 @@ export function IssuePanel({
 
   if (connection.data && !connection.data.source)
     return message("Add a Linear API key in Settings › Plugins › Linear issue to see issues here.");
+  if (connection.data?.source && (!identifier || changing))
+    return (
+      <ScrollView style={styles.screen} keyboardShouldPersistTaps="handled">
+        <View style={styles.content}>
+          <Text style={styles.heading}>
+            {identifier ? `Link another issue instead of ${identifier}` : "Link a Linear issue"}
+          </Text>
+          <Text style={styles.muted}>
+            {workspace.source === "link" && !identifier
+              ? "This workspace was unlinked from its issue."
+              : identifier
+                ? "The link is kept with the workspace, for every device."
+                : "This workspace's title names no Linear issue, like EC-1234. Pick the issue it is about; the link is kept with the workspace."}
+          </Text>
+          <View style={styles.row}>
+            {identifier ? (
+              <>
+                <Pressable accessibilityRole="button" style={styles.chip} onPress={() => setChanging(false)}>
+                  <Text style={styles.chipText}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.chip}
+                  onPress={() => void setLink(false).catch((error) => toast.error(errorMessage(error)))}
+                >
+                  <Icon name="Unlink" size={12} color={theme.colors.foregroundMuted} />
+                  <Text style={styles.chipText}>Unlink {identifier}</Text>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+          <IssueSearch
+            theme={theme}
+            hostId={host.id}
+            current={identifier}
+            autoFocus={!layout.compact}
+            onPick={async (picked) => {
+              await setLink(picked.identifier);
+              setChanging(false);
+            }}
+          />
+        </View>
+      </ScrollView>
+    );
   if (!identifier) return message("This workspace's title names no Linear issue, like EC-1234.");
   if (query.isPending) return <Loading />;
   if (query.isError)
     return message(errorMessage(query.error), { label: "Try again", onPress: () => void query.refetch() });
-  if (!query.data) return message(`Linear has no issue ${identifier}, or this API key can't see it.`);
+  if (!query.data)
+    return message(`Linear has no issue ${identifier}, or this API key can't see it.`, {
+      label: "Link another issue",
+      onPress: () => setChanging(true),
+    });
   void openScreen;
   return (
     <ScrollView style={styles.screen}>
       <IssueView
         issue={query.data}
+        hostId={host.id}
         styles={styles}
         theme={theme}
         refreshing={query.isFetching}
         refresh={() => void query.refetch()}
+        changeLink={() => setChanging(true)}
       />
     </ScrollView>
   );

@@ -2,10 +2,11 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { panelParams, IssuePanel } from "./client/panel";
 import { issuePill } from "./client/pill";
 import { AccountSettings } from "./client/settings";
+import { NewWorkspaceIssue } from "./client/new-workspace";
 import { PANEL_ID, openIssueTab } from "./client/open";
 import { settingsRpc } from "@getpaseo/plugin";
-import { connectionRpc, preferences } from "./shared/contracts";
-import { firstIdentifier } from "./shared/identifier";
+import { connectionRpc, LINK_KEY, preferences } from "./shared/contracts";
+import { workspaceIssue } from "./shared/identifier";
 
 export default function contribute(client: PluginClientContext) {
   const removers = [
@@ -39,12 +40,19 @@ export default function contribute(client: PluginClientContext) {
             () => "tab" as const,
           ),
         ]);
-        // without an identifier the tab says how to name one
-        const identifier = firstIdentifier(workspace.title || workspace.name, teamKeys) ?? undefined;
-        openIssueTab(client, workspace.id, identifier, { placement });
+        // without an issue the tab offers to link one
+        const { identifier } = workspaceIssue(
+          workspace.title || workspace.name,
+          workspace.metadata?.[LINK_KEY],
+          teamKeys,
+        );
+        openIssueTab(client, workspace.id, identifier ?? undefined, { placement });
       },
     }),
   ];
+  // apps older than the New workspace items API go without the field
+  if (typeof client.addNewWorkspaceItem === "function")
+    removers.push(client.addNewWorkspaceItem({ id: "issue", Component: NewWorkspaceIssue }));
   return () => {
     for (const remove of removers) remove();
   };

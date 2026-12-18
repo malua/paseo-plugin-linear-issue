@@ -132,11 +132,18 @@ export function AccountSettings({ theme, host }: PluginSurfaceProps) {
           />
           <SettingsSwitch
             label="Open it on its own"
-            hint="In the background, the first time a workspace whose title names an issue shows a chat. Once per workspace: a tab you close stays closed."
+            hint="In the background, the first time a workspace with an issue shows a chat. Once per workspace: a tab you close stays closed."
             value={settings.status === "ready" && settings.values.autoOpen}
             disabled={settings.status !== "ready" || settings.saving}
-            error={settings.saveError}
             onValueChange={(autoOpen) => save({ autoOpen })}
+          />
+          <SettingsSwitch
+            label="Offer to link an issue"
+            hint="A Link issue pill above the chats of workspaces without an issue, to pick one by search."
+            value={settings.status !== "ready" || settings.values.linkPill}
+            disabled={settings.status !== "ready" || settings.saving}
+            error={settings.saveError}
+            onValueChange={(linkPill) => save({ linkPill })}
           />
         </SettingsCard>
       </SettingsSection>
