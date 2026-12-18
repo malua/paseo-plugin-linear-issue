@@ -1,0 +1,9 @@
+{
+  "id": "linear-issue",
+  "name": "Linear issue",
+  "description": "The Linear issue a workspace's title names, like EC-1234: a pill above every chat and a tab with the issue as Linear shows it.",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.20.2"
+  }
+}

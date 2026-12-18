@@ -1,0 +1,126 @@
+import { type PluginSurfaceProps, useRpc, useSettings } from "@getpaseo/plugin/client";
+import {
+  ExternalLink,
+  SettingsAction,
+  SettingsCard,
+  SettingsInput,
+  type SettingsInputHandle,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitch,
+} from "@getpaseo/plugin/client/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { Text, View } from "react-native";
+import { preferences, removeKeyRpc, saveKeyRpc, type Connection } from "../shared/contracts";
+import { errorMessage, keys, useConnection } from "./data";
+
+const KEYS_URL = "https://linear.app/settings/account/security";
+
+export function AccountSettings({ theme, host }: PluginSurfaceProps) {
+  const connection = useConnection(host.id);
+  const queryClient = useQueryClient();
+  const saveKey = useRpc(saveKeyRpc);
+  const removeKey = useRpc(removeKeyRpc);
+  const input = useRef<SettingsInputHandle>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const settings = useSettings(preferences);
+
+  async function change(run: () => Promise<Connection>) {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await run();
+      queryClient.setQueryData(keys.connection(host.id), next);
+      // what the key can see changed
+      await queryClient.invalidateQueries({ queryKey: [host.id, "linear-issue", "issue"] });
+      input.current?.replaceText("");
+      setDraft("");
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const data = connection.data;
+  const connectedAs = data?.viewer
+    ? `${data.viewer.name} (${data.viewer.email}) in ${data.viewer.workspace}`
+    : data?.error
+      ? `Not working: ${data.error}`
+      : connection.isPending
+        ? "Checking…"
+        : "No key";
+  const muted = { color: theme.colors.foregroundMuted, fontSize: 13 };
+
+  return (
+    <View style={{ gap: 24 }}>
+      <SettingsSection title="Linear account">
+        <SettingsCard>
+          <SettingsRow
+            label="Connected as"
+            hint={
+              data?.source === "environment"
+                ? "From LINEAR_API_KEY in the daemon's environment. A key saved here takes precedence."
+                : undefined
+            }
+          >
+            <Text style={{ color: theme.colors.foreground }}>{connectedAs}</Text>
+          </SettingsRow>
+          {data?.teamKeys.length ? (
+            <SettingsRow label="Teams" hint="Workspace titles link issues of these teams.">
+              <Text style={{ color: theme.colors.foreground }}>{data.teamKeys.join(", ")}</Text>
+            </SettingsRow>
+          ) : null}
+          <SettingsInput
+            ref={input}
+            label={data?.source === "saved" ? "Replace API key" : "Personal API key"}
+            hint="Stored on this host only, readable by the daemon's user. Apps never get it back."
+            placeholder="lin_api_…"
+            secureTextEntry
+            onChangeText={setDraft}
+            disabled={busy}
+            error={error}
+          />
+          <SettingsAction
+            label="Check and save the key"
+            actionLabel={busy ? "Checking…" : "Save"}
+            disabled={busy || !draft.trim()}
+            onPress={() => void change(() => saveKey({ apiKey: draft }))}
+          />
+          {data?.source === "saved" ? (
+            <SettingsAction
+              label="Remove the saved key"
+              actionLabel="Remove"
+              disabled={busy}
+              onPress={() => void change(() => removeKey({}))}
+            />
+          ) : null}
+        </SettingsCard>
+        <View style={{ paddingTop: 8 }}>
+          <ExternalLink href={KEYS_URL}>
+            <Text style={muted}>Make a key in Linear under Settings › Account › Security & access.</Text>
+          </ExternalLink>
+        </View>
+      </SettingsSection>
+
+      <SettingsSection title="Issue tab">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Open the issue beside the chat on its own"
+            hint="The first time a workspace whose title names an issue shows a chat. Once per workspace: a tab you close stays closed."
+            value={settings.status === "ready" && settings.values.autoOpen}
+            disabled={settings.status !== "ready" || settings.saving}
+            error={settings.saveError}
+            onValueChange={(autoOpen) => {
+              if (settings.status === "ready")
+                void settings.save({ ...settings.values, autoOpen }, settings.revision);
+            }}
+          />
+        </SettingsCard>
+      </SettingsSection>
+    </View>
+  );
+}
