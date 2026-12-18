@@ -1,12 +1,21 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
-import { Icon, Loading, Markdown, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, Loading, Markdown, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { z } from "zod";
 import type { Issue, IssueComment } from "../shared/contracts";
 import { splitImages } from "../shared/markdown";
-import { errorMessage, useConnection, useIssue, useSetLink, useUpdateIssue, useWorkspaceIssue } from "./data";
+import {
+  errorMessage,
+  PENDING,
+  useAddComment,
+  useConnection,
+  useIssue,
+  useSetLink,
+  useUpdateIssue,
+  useWorkspaceIssue,
+} from "./data";
 import { ago } from "./format";
 import { ChoiceModal, IssueSearch } from "./search";
 
@@ -190,61 +199,215 @@ function Body({ markdown, theme }: { markdown: string; theme: PluginTheme }) {
   );
 }
 
-function Comment({
-  comment,
-  replies,
-  styles,
-  theme,
-}: {
-  comment: IssueComment;
-  replies: IssueComment[];
-  styles: Styles;
-  theme: PluginTheme;
-}) {
+function Comment({ comment, styles, theme }: { comment: IssueComment; styles: Styles; theme: PluginTheme }) {
   const name = comment.author?.name ?? "Deleted user";
+  const pending = comment.id.startsWith(PENDING);
   return (
-    <View style={styles.card}>
+    <View style={[{ gap: 8 }, pending && { opacity: 0.6 }]}>
       <View style={styles.row}>
         <Avatar styles={styles} url={comment.author?.avatarUrl ?? null} name={name} />
         <Text style={[styles.text, { fontWeight: "600" }]}>{name}</Text>
         <Text style={styles.muted}>
-          {ago(comment.createdAt)}
+          {pending ? "sending…" : ago(comment.createdAt)}
           {comment.editedAt ? " · edited" : ""}
         </Text>
       </View>
       <Body markdown={comment.body} theme={theme} />
+    </View>
+  );
+}
+
+/** A comment box. Cmd or Ctrl+Enter sends on a keyboard. */
+function Composer({
+  theme,
+  styles,
+  value,
+  onChange,
+  placeholder,
+  autoFocus,
+  submit,
+  cancel,
+}: {
+  theme: PluginTheme;
+  styles: Styles;
+  value: string;
+  onChange(text: string): void;
+  placeholder: string;
+  autoFocus?: boolean;
+  submit(): void;
+  cancel?(): void;
+}) {
+  const c = theme.colors;
+  const empty = !value.trim();
+  return (
+    <View style={{ gap: 8 }}>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder}
+        placeholderTextColor={c.foregroundMuted}
+        autoFocus={autoFocus}
+        multiline
+        accessibilityLabel={placeholder}
+        onKeyPress={(event) => {
+          const key = event.nativeEvent as { key: string; metaKey?: boolean; ctrlKey?: boolean };
+          if (key.key === "Enter" && (key.metaKey || key.ctrlKey)) {
+            event.preventDefault?.();
+            if (!empty) submit();
+          }
+        }}
+        style={{
+          minHeight: 64,
+          maxHeight: 240,
+          color: c.foreground,
+          backgroundColor: c.surface0,
+          borderColor: c.border,
+          borderWidth: 1,
+          borderRadius: 6,
+          paddingHorizontal: 10,
+          paddingVertical: 8,
+          fontSize: 14,
+          textAlignVertical: "top",
+        }}
+      />
+      <View style={[styles.row, { justifyContent: "flex-end" }]}>
+        {cancel ? (
+          <Pressable accessibilityRole="button" style={styles.chip} onPress={cancel}>
+            <Text style={styles.chipText}>Cancel</Text>
+          </Pressable>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: empty }}
+          disabled={empty}
+          onPress={submit}
+          style={[
+            styles.chip,
+            { backgroundColor: c.accent, borderColor: c.accent },
+            empty && { opacity: 0.5 },
+          ]}
+        >
+          <Icon name="Send" size={12} color={c.accentForeground} />
+          <Text style={[styles.chipText, { color: c.accentForeground }]}>{cancel ? "Reply" : "Comment"}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/** A comment with its replies, and a box to reply in the thread. */
+function Thread({
+  root,
+  replies,
+  styles,
+  theme,
+  send,
+}: {
+  root: IssueComment;
+  replies: IssueComment[];
+  styles: Styles;
+  theme: PluginTheme;
+  send(body: string, parentId: string, restore: (body: string) => void): void;
+}) {
+  // null: no reply box
+  const [reply, setReply] = useState<string | null>(null);
+  const canReply = !root.id.startsWith(PENDING);
+  return (
+    <View style={styles.card}>
+      <Comment comment={root} styles={styles} theme={theme} />
       {replies.length ? (
-        <View style={{ gap: 8, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: theme.colors.border }}>
-          {replies.map((reply) => (
-            <Comment key={reply.id} comment={reply} replies={[]} styles={styles} theme={theme} />
+        <View style={{ gap: 12, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: theme.colors.border }}>
+          {replies.map((comment) => (
+            <Comment key={comment.id} comment={comment} styles={styles} theme={theme} />
           ))}
         </View>
+      ) : null}
+      {reply !== null ? (
+        <Composer
+          theme={theme}
+          styles={styles}
+          value={reply}
+          onChange={setReply}
+          placeholder="Reply…"
+          autoFocus
+          cancel={() => setReply(null)}
+          submit={() => {
+            const body = reply.trim();
+            setReply(null);
+            // a failed reply comes back into a reopened box
+            send(body, root.id, (failed) => setReply((current) => (current ? current : failed)));
+          }}
+        />
+      ) : canReply ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setReply("")}
+          style={{ alignSelf: "flex-start" }}
+        >
+          <Text style={[styles.muted, { color: theme.colors.accent }]}>Reply</Text>
+        </Pressable>
       ) : null}
     </View>
   );
 }
 
-function Comments({ issue, styles, theme }: { issue: Issue; styles: Styles; theme: PluginTheme }) {
+function Comments({
+  issue,
+  hostId,
+  styles,
+  theme,
+}: {
+  issue: Issue;
+  hostId: string;
+  styles: Styles;
+  theme: PluginTheme;
+}) {
+  const toast = useToast();
+  const add = useAddComment(hostId, issue);
+  const [draft, setDraft] = useState("");
   const ids = new Set(issue.comments.map((comment) => comment.id));
   // a reply to a comment that isn't listed shows as a comment of its own
   const roots = issue.comments.filter((comment) => !comment.parentId || !ids.has(comment.parentId));
   const repliesTo = (id: string) => issue.comments.filter((comment) => comment.parentId === id);
+  const send = (body: string, parentId: string | undefined, restore: (body: string) => void) =>
+    add.mutate(
+      { body, parentId },
+      {
+        onError: (error) => {
+          toast.error(errorMessage(error));
+          restore(body);
+        },
+      },
+    );
   return (
     <View style={{ gap: 10 }}>
       <Text style={styles.heading}>Activity · {issue.comments.length} comments</Text>
       {roots.length ? (
         roots.map((comment) => (
-          <Comment
+          <Thread
             key={comment.id}
-            comment={comment}
+            root={comment}
             replies={repliesTo(comment.id)}
             styles={styles}
             theme={theme}
+            send={send}
           />
         ))
       ) : (
         <Text style={styles.muted}>No comments yet.</Text>
       )}
+      <Composer
+        theme={theme}
+        styles={styles}
+        value={draft}
+        onChange={setDraft}
+        placeholder="Leave a comment…"
+        submit={() => {
+          const body = draft.trim();
+          setDraft("");
+          send(body, undefined, (failed) => setDraft((current) => (current ? current : failed)));
+        }}
+      />
     </View>
   );
 }
@@ -408,7 +571,7 @@ function IssueView({
       ) : null}
 
       <View style={styles.divider} />
-      <Comments issue={issue} styles={styles} theme={theme} />
+      <Comments issue={issue} hostId={hostId} styles={styles} theme={theme} />
       <ChoiceModal
         theme={theme}
         title="Status"
@@ -532,7 +695,7 @@ export function IssuePanel({
     });
   void openScreen;
   return (
-    <ScrollView style={styles.screen}>
+    <ScrollView style={styles.screen} keyboardShouldPersistTaps="handled">
       <IssueView
         issue={query.data}
         hostId={host.id}

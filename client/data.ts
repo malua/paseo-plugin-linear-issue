@@ -2,6 +2,7 @@ import { usePaseo, useRpc, useWorkspace } from "@getpaseo/plugin/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import {
+  commentRpc,
   connectionRpc,
   issueRpc,
   LINK_KEY,
@@ -111,6 +112,58 @@ function optimistic(issue: Issue, change: Change, me: string): Issue {
   }
   if (change.assignee === null) return { ...issue, assignee: null };
   return issue.assignee?.isMe ? issue : { ...issue, assignee: { name: me, avatarUrl: null, isMe: true } };
+}
+
+/** Ids of comments shown before Linear has them start with this. */
+export const PENDING = "pending:";
+let pendingCount = 0;
+
+/**
+ * Comments on the issue, or replies in a thread when `parentId` names its first comment. The
+ * comment shows at once, dimmed, until Linear's answer replaces it; a failure takes it out again.
+ */
+export function useAddComment(hostId: string, issue: Issue) {
+  const add = useRpc(commentRpc);
+  const queries = useQueryClient();
+  const me = useConnection(hostId).data?.viewer?.name ?? "You";
+  const key = keys.issue(hostId, issue.identifier);
+  return useMutation({
+    mutationFn: async ({ body, parentId }: { body: string; parentId?: string }) =>
+      (await add({ identifier: issue.identifier, body, parentId })).issue,
+    onMutate: async ({ body, parentId }) => {
+      await queries.cancelQueries({ queryKey: key });
+      const id = `${PENDING}${++pendingCount}`;
+      queries.setQueryData<Issue | null>(key, (current) =>
+        current
+          ? {
+              ...current,
+              comments: [
+                ...current.comments,
+                {
+                  id,
+                  body,
+                  createdAt: new Date().toISOString(),
+                  editedAt: null,
+                  author: { name: me, avatarUrl: null },
+                  parentId: parentId ?? null,
+                },
+              ],
+            }
+          : current,
+      );
+      return { id };
+    },
+    onError: (_error, _input, context) => {
+      queries.setQueryData<Issue | null>(key, (current) =>
+        current
+          ? { ...current, comments: current.comments.filter((comment) => comment.id !== context?.id) }
+          : current,
+      );
+    },
+    onSuccess: (updated) => {
+      if (updated) queries.setQueryData(key, updated);
+    },
+  });
 }
 
 export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));

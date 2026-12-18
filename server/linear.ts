@@ -151,6 +151,21 @@ export function linear(apiKey: string, request: typeof fetch = fetch) {
       return toIssue(data.issueUpdate.issue, viewerId);
     },
 
+    /** Adds a comment, or a reply when `parentId` names the thread's first comment. */
+    async comment(identifier: string, body: string, parentId?: string): Promise<void> {
+      const data = await graphql<{ commentCreate: { success: boolean } }>(
+        `
+          mutation ($input: CommentCreateInput!) {
+            commentCreate(input: $input) {
+              success
+            }
+          }
+        `,
+        { input: { issueId: identifier, body, ...(parentId ? { parentId } : {}) } },
+      );
+      if (!data.commentCreate.success) throw new LinearError("Linear didn't save the comment");
+    },
+
     /** Issues matching `term`; with an empty term, the open ones assigned to the account. */
     async search(term: string): Promise<FoundIssue[]> {
       const fields = "nodes { identifier title branchName state { name color type } }";

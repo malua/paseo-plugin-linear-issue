@@ -8,7 +8,9 @@ comment with its replies. The tab fetches the issue again every minute while it'
 
 In the tab, the status chip changes the issue's status, with the team's workflow states in Linear's
 order, and the assignee chip assigns the issue to you or unassigns it. The pill shows the change at
-once.
+once. The box at the end of the activity comments on the issue, and **Reply** under a thread
+answers in it, in Linear's markdown; Cmd or Ctrl+Enter sends. A comment shows right away and stays
+dimmed until Linear has it; one Linear refuses goes back into its box.
 
 ## How an issue is found
 
@@ -27,8 +29,9 @@ requests from it show up on the issue. A branch you typed yourself is kept.
 
 Make a personal API key in Linear under **Settings → Account → Security & access** and save it under
 **Settings → Plugins → Linear issue**. The plugin checks it with Linear before saving it. Without a
-saved key it uses `LINEAR_API_KEY` from the daemon's environment, if there is one. Changing an
-issue needs a key that may write; a read-only key shows issues only.
+saved key it uses `LINEAR_API_KEY` from the daemon's environment, if there is one. Comments and
+changes are made as the key's account, so they need a key that may write; a read-only key shows
+issues only.
 
 **Open the issue** decides where the tab goes: as a tab next to the chat (the default) or in a split
 pane beside it. On a phone it opens over the chat. **Open it on its own**, off by default, adds the
@@ -47,6 +50,6 @@ to load them. A link made by hand is stored on the workspace, as its `linear-iss
 metadata, so every device sees it. The workspaces whose tab was opened on its own are remembered in
 `plugin-data/linear-issue/auto-opened.json`.
 
-- Comments are read-only for now: commenting happens in Linear.
+- Comments can't be edited or deleted here, mention people, or attach files.
 - One issue per workspace.
 - A comment shows its replies one level deep.

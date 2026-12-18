@@ -1,6 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   claimAutoOpenRpc,
+  commentRpc,
   connectionRpc,
   issueRpc,
   preferences,
@@ -93,6 +94,13 @@ export default function contribute(server: PluginServerContext) {
     if (assignee === null) input.assigneeId = null;
     if (!Object.keys(input).length) throw new Error("Nothing to change");
     return { issue: await linear(apiKey).update(identifier.toUpperCase(), input, viewer.id) };
+  });
+
+  server.handle(commentRpc, async ({ identifier, body, parentId }) => {
+    const client = linear(await requireKey());
+    const id = identifier.toUpperCase();
+    await client.comment(id, body, parentId);
+    return { issue: await client.issue(id) };
   });
 
   server.handle(searchRpc, async ({ query }) => ({

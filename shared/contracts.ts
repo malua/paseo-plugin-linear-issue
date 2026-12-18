@@ -112,6 +112,20 @@ export const updateIssueRpc = defineRpc({
   output: z.object({ issue: issue.nullable() }),
 });
 
+/**
+ * Comments on the issue as the API key's account, or replies in a thread when `parentId` names
+ * its first comment. Returns the issue as it is afterwards.
+ */
+export const commentRpc = defineRpc({
+  name: "linear-issue.comment",
+  input: z.object({
+    identifier: z.string().min(1),
+    body: z.string().trim().min(1),
+    parentId: z.string().optional(),
+  }),
+  output: z.object({ issue: issue.nullable() }),
+});
+
 const found = z.object({
   identifier: z.string(),
   title: z.string(),
