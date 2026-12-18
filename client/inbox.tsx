@@ -15,11 +15,13 @@ import {
   CATEGORIES,
   categoryLabel,
   countBy,
+  inboxPreferences,
   NO_FILTER,
   sentence,
   snoozeUntil,
   type InboxFilter,
   type InboxItem,
+  type InboxPreferences,
   type InboxView,
 } from "../shared/inbox";
 import { errorMessage, useConnection, useReadOnly } from "./data";
@@ -532,6 +534,35 @@ export function inboxScreen(client: PluginClientContext) {
     const inbox = useInbox(host.id, view, !!connection.data?.source);
     const action = useInboxAction(host.id);
     const readOnly = useReadOnly();
+
+    // the view and filters outlast closing the inbox, on each device
+    const remembered = useSettings(inboxPreferences);
+    const [restored, setRestored] = useState(false);
+    useEffect(() => {
+      if (restored || remembered.status === "loading") return;
+      if (remembered.status === "ready") {
+        const { view: savedView, ...saved } = remembered.values;
+        // a push notification's tap asked for the inbox
+        if (!params.id) setView(savedView);
+        setFilter((current) => ({ ...current, ...saved }));
+      }
+      setRestored(true);
+    }, [remembered.status]);
+    const kept: InboxPreferences = {
+      view,
+      categories: [...filter.categories],
+      teams: [...filter.teams],
+      order: filter.order,
+      unreadFirst: filter.unreadFirst,
+    };
+    const keptJson = JSON.stringify(kept);
+    const revision = remembered.status === "ready" ? remembered.revision : null;
+    useEffect(() => {
+      // waits for a save under way, then saves again if something changed meanwhile
+      if (!restored || remembered.status !== "ready" || remembered.saving) return;
+      if (JSON.stringify(remembered.values) === keptJson) return;
+      void remembered.save(kept, remembered.revision);
+    }, [restored, keptJson, revision, remembered.saving]);
 
     // a push notification's tap opens the inbox at its notification
     useEffect(() => {

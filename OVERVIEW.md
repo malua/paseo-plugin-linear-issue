@@ -27,7 +27,8 @@ between the inbox, its unread part, what you snoozed, and what you archived in t
 filters narrow the list by Linear's categories (mentions, assignments, comments and replies, status
 changes, reviews, triage, reactions and the rest, each with its count) and by team, and the box above
 them by issue, title, person or text. The list shows newest or oldest first, and unread first on
-request. The inbox fetches again every minute while it's open, and on **Refresh**.
+request. The inbox opens with the view and filters you left it with, kept on each device; the
+search box starts empty. It fetches again every minute while it's open, and on **Refresh**.
 
 Picking a notification marks it read, as Linear does, and shows what happened with the comment or
 update it is about. A notification about an issue shows the whole issue below it, as the tab does, so

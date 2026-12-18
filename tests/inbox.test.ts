@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inbox, mutation, newestPerSubject, toItem, type RawNotification } from "../server/inbox";
 import { pickNew, pushFor, summaryFor } from "../server/notify";
-import { applyFilter, NO_FILTER, sentence, snoozeUntil, type InboxItem } from "../shared/inbox";
+import { applyFilter, inboxPreferences, NO_FILTER, sentence, snoozeUntil, type InboxItem } from "../shared/inbox";
 
 const INBOX = "https://linear.app/acme/inbox";
 
@@ -146,4 +146,23 @@ test("a batch where Linear refuses some still counts the ones it changed", async
   assert.deepEqual(await partly.act("archive", ["a", "b", "c"]), { changed: 2, failed: 1 });
   const none = inbox("key", answer({ data: null, errors: [{ message: "Entity not found" }] }) as typeof fetch);
   await assert.rejects(none.act("archive", ["a"]), /Entity not found/);
+});
+
+test("the remembered view and filters come back, and broken values fall back to the defaults", () => {
+  const kept = { view: "unread", categories: ["mentions"], teams: ["EC"], order: "oldest", unreadFirst: true };
+  assert.deepEqual(inboxPreferences.schema.parse(kept), kept);
+  assert.deepEqual(inboxPreferences.schema.parse({}), {
+    view: "inbox",
+    categories: [],
+    teams: [],
+    order: "newest",
+    unreadFirst: false,
+  });
+  assert.deepEqual(inboxPreferences.schema.parse({ view: "gone", order: 3, categories: "mentions" }), {
+    view: "inbox",
+    categories: [],
+    teams: [],
+    order: "newest",
+    unreadFirst: false,
+  });
 });

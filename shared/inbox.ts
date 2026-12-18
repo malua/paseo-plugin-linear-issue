@@ -1,4 +1,4 @@
-import { defineRpc } from "@getpaseo/plugin";
+import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 
 /**
@@ -265,6 +265,24 @@ export interface InboxFilter {
 }
 
 export const NO_FILTER: InboxFilter = { categories: [], teams: [], text: "", order: "newest", unreadFirst: false };
+
+/**
+ * The view and filters the inbox opens with, kept on each device so a phone and a desktop can
+ * differ. The search text isn't kept.
+ */
+export const inboxPreferences = defineSettings({
+  id: "inbox",
+  scope: "device",
+  version: 1,
+  schema: z.object({
+    view: inboxView.catch("inbox").default("inbox"),
+    categories: z.array(z.string()).catch([]).default([]),
+    teams: z.array(z.string()).catch([]).default([]),
+    order: z.enum(["newest", "oldest"]).catch("newest").default("newest"),
+    unreadFirst: z.boolean().catch(false).default(false),
+  }),
+});
+export type InboxPreferences = z.output<typeof inboxPreferences.schema>;
 
 export function applyFilter(items: readonly InboxItem[], filter: InboxFilter): InboxItem[] {
   const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
