@@ -3,7 +3,8 @@ import { panelParams, IssuePanel } from "./client/panel";
 import { issuePill } from "./client/pill";
 import { AccountSettings } from "./client/settings";
 import { PANEL_ID, openIssueTab } from "./client/open";
-import { connectionRpc } from "./shared/contracts";
+import { settingsRpc } from "@getpaseo/plugin";
+import { connectionRpc, preferences } from "./shared/contracts";
 import { firstIdentifier } from "./shared/identifier";
 
 export default function contribute(client: PluginClientContext) {
@@ -29,12 +30,18 @@ export default function contribute(client: PluginClientContext) {
       keywords: ["linear", "issue", "ticket"],
       context: "workspace",
       async onSelect({ workspace, rpc }) {
-        const { teamKeys } = await rpc(connectionRpc, {});
-        const identifier = firstIdentifier(workspace.title || workspace.name, teamKeys);
-        // without one, the tab says how to name it
-        if (identifier) openIssueTab(client, workspace.id, identifier);
-        else
-          client.workspaceLayout(workspace.id).open({ panelId: PANEL_ID }, { placement: { type: "beside" } });
+        const [{ teamKeys }, placement] = await Promise.all([
+          rpc(connectionRpc, {}),
+          rpc(settingsRpc(preferences.id).read, {}).then(
+            (stored) =>
+              preferences.schema.safeParse(stored.status === "ready" ? stored.values : {}).data?.placement ??
+              "tab",
+            () => "tab" as const,
+          ),
+        ]);
+        // without an identifier the tab says how to name one
+        const identifier = firstIdentifier(workspace.title || workspace.name, teamKeys) ?? undefined;
+        openIssueTab(client, workspace.id, identifier, { placement });
       },
     }),
   ];

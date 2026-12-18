@@ -23,7 +23,7 @@ const ISSUE_FIELDS = `
   project { name url }
   parent { identifier title url }
   labels(first: 50) { nodes { name color } }
-  attachments(first: 50) { nodes { title subtitle url sourceType } }
+  attachments(first: 100) { nodes { title subtitle url sourceType metadata } }
   comments(first: 250) {
     nodes { id body createdAt editedAt user { ${USER} } botActor { name avatarUrl } parent { id } }
   }
@@ -34,9 +34,17 @@ interface RawUser {
   avatarUrl: string | null;
 }
 
+interface RawAttachment {
+  title: string;
+  subtitle: string | null;
+  url: string;
+  sourceType: string | null;
+  metadata: Record<string, unknown> | null;
+}
+
 interface RawIssue extends Omit<Issue, "labels" | "attachments" | "comments"> {
   labels: { nodes: Issue["labels"] };
-  attachments: { nodes: Issue["attachments"] };
+  attachments: { nodes: RawAttachment[] };
   comments: {
     nodes: {
       id: string;
@@ -117,7 +125,7 @@ export function toIssue(raw: RawIssue): Issue {
   return {
     ...raw,
     labels: raw.labels.nodes,
-    attachments: raw.attachments.nodes,
+    attachments: links(raw.attachments.nodes),
     comments: raw.comments.nodes
       .filter((comment) => comment.body.trim())
       .map((comment) => ({
@@ -130,4 +138,22 @@ export function toIssue(raw: RawIssue): Issue {
       }))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
   };
+}
+
+/**
+ * The issue's links as Linear's sidebar lists them: pull requests and other links, each once.
+ * GitHub's integration also attaches every commit pushed to the branch, each with the pull
+ * request's title, which read as duplicates: those are left out.
+ */
+export function links(attachments: RawAttachment[]): Issue["attachments"] {
+  const seen = new Set<string>();
+  const kept: Issue["attachments"] = [];
+  for (const { title, subtitle, url, sourceType, metadata } of attachments) {
+    if (sourceType && /commit$/i.test(sourceType)) continue;
+    if (seen.has(url)) continue;
+    seen.add(url);
+    const status = typeof metadata?.status === "string" ? metadata.status : null;
+    kept.push({ title, subtitle, url, sourceType, status });
+  }
+  return kept;
 }

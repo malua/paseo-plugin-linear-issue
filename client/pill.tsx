@@ -32,13 +32,16 @@ export function issuePill(client: PluginClientContext) {
     const identifier = useWorkspaceIssue(host.id, workspaceId);
     const { data: issue } = useIssue(host.id, identifier);
     const settings = useSettings(preferences);
-    const autoOpen = settings.status === "ready" && settings.values.autoOpen;
+    const ready = settings.status === "ready";
+    const autoOpen = ready && settings.values.autoOpen;
+    const placement = ready ? settings.values.placement : "tab";
     const claim = useRpc(claimAutoOpenRpc);
     const toast = useToast();
     const icon = useMemo(() => (issue ? statusDot(issue.state.color) : "SquareKanban"), [issue?.state.color]);
 
-    // The first time a workspace with an issue shows a chat, its issue tab opens beside it, once:
-    // the daemon remembers the workspace, so a tab you closed stays closed, also on other clients.
+    // The first time a workspace with an issue shows a chat, its issue tab opens in the background,
+    // once: the daemon remembers the workspace, so a tab you closed stays closed, also on other
+    // clients.
     const tried = useRef<string | null>(null);
     useEffect(() => {
       if (!autoOpen || !identifier || tried.current === workspaceId) return;
@@ -46,10 +49,10 @@ export function issuePill(client: PluginClientContext) {
       void claim({ workspaceId })
         .then(({ first }) => {
           if (first && !hasIssueTab(client, workspaceId))
-            openIssueTab(client, workspaceId, identifier, "background");
+            openIssueTab(client, workspaceId, identifier, { placement, intent: "background" });
         })
         .catch((error) => console.error("opening the issue tab failed:", error));
-    }, [autoOpen, identifier, workspaceId, claim]);
+    }, [autoOpen, identifier, workspaceId, claim, placement]);
 
     if (!identifier) return null;
     const label = issue ? `${identifier} · ${issue.state.name}` : identifier;
@@ -60,7 +63,7 @@ export function issuePill(client: PluginClientContext) {
         title={issue ? `${identifier}: ${issue.title}` : `Linear issue ${identifier}`}
         onPress={() => {
           try {
-            openIssueTab(client, workspaceId, identifier);
+            openIssueTab(client, workspaceId, identifier, { placement });
           } catch (error) {
             toast.error(errorMessage(error));
           }

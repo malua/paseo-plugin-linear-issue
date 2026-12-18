@@ -73,6 +73,8 @@ const issue = z.object({
       subtitle: z.string().nullable(),
       url: z.string(),
       sourceType: z.string().nullable(),
+      /** A pull request's state: `draft`, `open`, `merged` or `closed`. */
+      status: z.string().nullable(),
     }),
   ),
   comments: z.array(comment),
@@ -102,7 +104,16 @@ export const preferences = defineSettings({
   scope: "host",
   version: 1,
   schema: z.object({
-    /** Open the issue tab beside the chat the first time a workspace with an issue is shown. */
+    /**
+     * Where the issue tab opens, from the pill and on its own: `tab` beside the chat's tab in the
+     * same pane, `split` in a pane beside the chat. On a phone both open over the chat.
+     */
+    placement: z.enum(["tab", "split"]).default("tab"),
+    /**
+     * Open the issue tab in the background the first time a workspace with an issue shows a chat,
+     * once per workspace.
+     */
     autoOpen: z.boolean().default(false),
   }),
 });
+export type Preferences = z.output<typeof preferences.schema>;

@@ -7,12 +7,19 @@ import {
   type SettingsInputHandle,
   SettingsRow,
   SettingsSection,
+  SettingsSelect,
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { preferences, removeKeyRpc, saveKeyRpc, type Connection } from "../shared/contracts";
+import {
+  preferences,
+  removeKeyRpc,
+  saveKeyRpc,
+  type Connection,
+  type Preferences,
+} from "../shared/contracts";
 import { errorMessage, keys, useConnection } from "./data";
 
 const KEYS_URL = "https://linear.app/settings/account/security";
@@ -27,6 +34,10 @@ export function AccountSettings({ theme, host }: PluginSurfaceProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const settings = useSettings(preferences);
+
+  const save = (change: Partial<Preferences>) => {
+    if (settings.status === "ready") void settings.save({ ...settings.values, ...change }, settings.revision);
+  };
 
   async function change(run: () => Promise<Connection>) {
     setBusy(true);
@@ -108,16 +119,24 @@ export function AccountSettings({ theme, host }: PluginSurfaceProps) {
 
       <SettingsSection title="Issue tab">
         <SettingsCard>
+          <SettingsSelect
+            label="Open the issue"
+            hint="From the pill, the Command Center and on its own. On a phone it always opens over the chat."
+            value={settings.status === "ready" ? settings.values.placement : "tab"}
+            options={[
+              { label: "As a tab next to the chat", value: "tab" },
+              { label: "In a split pane beside the chat", value: "split" },
+            ]}
+            disabled={settings.status !== "ready" || settings.saving}
+            onValueChange={(placement) => save({ placement })}
+          />
           <SettingsSwitch
-            label="Open the issue beside the chat on its own"
-            hint="The first time a workspace whose title names an issue shows a chat. Once per workspace: a tab you close stays closed."
+            label="Open it on its own"
+            hint="In the background, the first time a workspace whose title names an issue shows a chat. Once per workspace: a tab you close stays closed."
             value={settings.status === "ready" && settings.values.autoOpen}
             disabled={settings.status !== "ready" || settings.saving}
             error={settings.saveError}
-            onValueChange={(autoOpen) => {
-              if (settings.status === "ready")
-                void settings.save({ ...settings.values, autoOpen }, settings.revision);
-            }}
+            onValueChange={(autoOpen) => save({ autoOpen })}
           />
         </SettingsCard>
       </SettingsSection>

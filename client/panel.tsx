@@ -65,6 +65,14 @@ function makeStyles(theme: PluginTheme, compact: boolean) {
   };
 }
 
+/** A pull request's state in the colors GitHub uses for it, from the theme. */
+function prColor(status: string, theme: PluginTheme): string {
+  if (status === "merged") return theme.colors.accent;
+  if (status === "open") return theme.colors.statusSuccess;
+  if (status === "closed") return theme.colors.statusDanger;
+  return theme.colors.foregroundMuted;
+}
+
 function Dot({ color, size = 8 }: { color: string; size?: number }) {
   return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />;
 }
@@ -306,6 +314,11 @@ function IssueView({
                   </Text>
                 ) : null}
               </View>
+              {attachment.status ? (
+                <Chip styles={styles} color={prColor(attachment.status, theme)}>
+                  {attachment.status[0].toUpperCase() + attachment.status.slice(1)}
+                </Chip>
+              ) : null}
             </Pressable>
           ))}
         </View>

@@ -1,8 +1,8 @@
 Linear issue shows the Linear issue a workspace is about, read from the workspace's title. A
 workspace titled "Venue filter in messaging tool EC-2588" gets a pill above each of its chats with
 **EC-2588 · In Progress**, the status dot in Linear's color. Pressing the pill opens the issue in a
-tab beside the chat, as Linear shows it: title, status, priority, assignee, project and labels, the
-description with its images, linked pull requests and other links, and every comment with its
+tab, as Linear shows it: title, status, priority, assignee, project and labels, the description
+with its images, linked pull requests with their state and other links, and every comment with its
 replies. The tab fetches the issue again every minute while it's open, and on **Refresh**.
 
 ## How an issue is found
@@ -18,9 +18,11 @@ Make a personal API key in Linear under **Settings → Account → Security & ac
 **Settings → Plugins → Linear issue**. The plugin checks it with Linear before saving it. Without a
 saved key it uses `LINEAR_API_KEY` from the daemon's environment, if there is one.
 
-**Open the issue beside the chat on its own**, off by default, opens the issue tab the first time a
-workspace with an issue shows a chat, once per workspace: a tab you close stays closed. The Command
-Center's **Open this workspace's Linear issue** opens it any time.
+**Open the issue** decides where the tab goes: as a tab next to the chat (the default) or in a split
+pane beside it. On a phone it opens over the chat. **Open it on its own**, off by default, adds the
+issue tab in the background the first time a workspace with an issue shows a chat, once per
+workspace: a tab you close stays closed. The Command Center's **Open this workspace's Linear issue**
+opens it any time.
 
 It needs Paseo 0.20.2 or later.
 
