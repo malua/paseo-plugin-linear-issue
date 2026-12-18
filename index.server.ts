@@ -4,13 +4,17 @@ import {
   commentRpc,
   connectionRpc,
   issueRpc,
+  membersRpc,
   preferences,
   removeKeyRpc,
   saveKeyRpc,
   searchRpc,
   updateIssueRpc,
+  uploadRpc,
   type Connection,
+  type Member,
 } from "./shared/contracts";
+import { MAX_UPLOAD_BYTES, unframe } from "./shared/upload";
 import { linear, type Viewer } from "./server/linear";
 import { jsonFile } from "./server/store";
 
@@ -22,7 +26,7 @@ const MAX_AUTO_OPENED = 2000;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export default function contribute(server: PluginServerContext) {
-  server.registerSettings(preferences);
+  const settings = server.registerSettings(preferences);
 
   const keyFile = jsonFile<{ apiKey: string | null }>("key.json", () => ({ apiKey: null }));
   const autoOpened = jsonFile<string[]>("auto-opened.json", () => []);
@@ -81,12 +85,44 @@ export default function contribute(server: PluginServerContext) {
     return key.apiKey;
   }
 
+  /** Refuses every change in Linear while Read-only is on, whatever the client shows. */
+  async function requireWritable(): Promise<void> {
+    const state = await settings.read();
+    // settings that don't validate count as read-only: the safe side
+    if (state.status !== "ready" || state.values.readOnly)
+      throw new Error("Read-only is on: Settings, Plugins, Linear issue. Nothing was changed in Linear.");
+  }
+
+  let members: { apiKey: string; at: number; list: Promise<Member[]> } | null = null;
+  server.handle(membersRpc, async () => {
+    const apiKey = await requireKey();
+    if (!members || members.apiKey !== apiKey || Date.now() - members.at > VIEWER_TTL_MS) {
+      const list = linear(apiKey).members();
+      members = { apiKey, at: Date.now(), list };
+      list.catch(() => {
+        if (members?.list === list) members = null;
+      });
+    }
+    return { members: await members.list };
+  });
+
+  server.handle(uploadRpc, async (data) => {
+    const apiKey = await requireKey();
+    await requireWritable();
+    const { meta, bytes } = unframe(data);
+    if (!bytes.length) throw new Error(`${meta.filename} is empty`);
+    if (bytes.length > MAX_UPLOAD_BYTES)
+      throw new Error(`${meta.filename} is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`);
+    return { url: await linear(apiKey).upload(meta, bytes) };
+  });
+
   server.handle(issueRpc, async ({ identifier }) => ({
     issue: await linear(await requireKey()).issue(identifier.toUpperCase()),
   }));
 
   server.handle(updateIssueRpc, async ({ identifier, stateId, assignee }) => {
     const apiKey = await requireKey();
+    await requireWritable();
     const viewer = await viewerFor(apiKey);
     const input: { stateId?: string; assigneeId?: string | null } = {};
     if (stateId) input.stateId = stateId;
@@ -98,6 +134,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(commentRpc, async ({ identifier, body, parentId }) => {
     const client = linear(await requireKey());
+    await requireWritable();
     const id = identifier.toUpperCase();
     await client.comment(id, body, parentId);
     return { issue: await client.issue(id) };

@@ -147,6 +147,18 @@ export function AccountSettings({ theme, host }: PluginSurfaceProps) {
           />
         </SettingsCard>
       </SettingsSection>
+      <SettingsSection title="Changes in Linear">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Read-only"
+            hint="Never change anything in Linear: no status or assignee changes, comments or files. The daemon refuses them for every app connected to it. Use it when the key is shared, for example with agents."
+            value={settings.status !== "ready" || settings.values.readOnly}
+            disabled={settings.status !== "ready" || settings.saving}
+            error={settings.saveError}
+            onValueChange={(readOnly) => save({ readOnly })}
+          />
+        </SettingsCard>
+      </SettingsSection>
     </View>
   );
 }

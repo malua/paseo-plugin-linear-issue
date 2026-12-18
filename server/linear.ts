@@ -1,9 +1,12 @@
-import type { FoundIssue, Issue, IssueState } from "../shared/contracts";
+import type { FoundIssue, Issue, IssueState, Member } from "../shared/contracts";
+import type { UploadMeta } from "../shared/upload";
 
 const ENDPOINT = "https://api.linear.app/graphql";
 /** How long links to images in Linear's storage work without a key. */
 const SIGNED_URL_SECONDS = 3600;
 const TIMEOUT_MS = 15_000;
+/** Sending a file to Linear's storage may take longer than a query. */
+const UPLOAD_TIMEOUT_MS = 120_000;
 
 export class LinearError extends Error {}
 
@@ -164,6 +167,54 @@ export function linear(apiKey: string, request: typeof fetch = fetch) {
         { input: { issueId: identifier, body, ...(parentId ? { parentId } : {}) } },
       );
       if (!data.commentCreate.success) throw new LinearError("Linear didn't save the comment");
+    },
+
+    /** The workspace's active people, without integrations, by name. */
+    async members(): Promise<Member[]> {
+      const data = await graphql<{
+        users: { nodes: (Member & { app: boolean })[] };
+      }>("query { users(first: 250, filter: { active: { eq: true } }) { nodes { id name displayName avatarUrl app } } }");
+      return data.users.nodes
+        .filter((user) => !user.app)
+        .map(({ id, name, displayName, avatarUrl }) => ({ id, name, displayName, avatarUrl }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
+
+    /**
+     * Stores a file in Linear's storage: Linear hands out an address to send it to, then the file
+     * goes there. Returns the address to put in a comment.
+     */
+    async upload(meta: UploadMeta, bytes: Uint8Array): Promise<string> {
+      const data = await graphql<{
+        fileUpload: {
+          success: boolean;
+          uploadFile: { uploadUrl: string; assetUrl: string; headers: { key: string; value: string }[] } | null;
+        };
+      }>(
+        `mutation($contentType: String!, $filename: String!, $size: Int!) {
+          fileUpload(contentType: $contentType, filename: $filename, size: $size) {
+            success uploadFile { uploadUrl assetUrl headers { key value } }
+          }
+        }`,
+        { contentType: meta.contentType, filename: meta.filename, size: bytes.length },
+      );
+      const file = data.fileUpload.uploadFile;
+      if (!data.fileUpload.success || !file) throw new LinearError("Linear didn't accept the file");
+      const headers: Record<string, string> = {
+        "Content-Type": meta.contentType,
+        "Cache-Control": "public, max-age=31536000",
+      };
+      for (const { key, value } of file.headers) headers[key] = value;
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), UPLOAD_TIMEOUT_MS);
+      const response = await request(file.uploadUrl, {
+        method: "PUT",
+        headers,
+        body: bytes,
+        signal: abort.signal,
+      }).finally(() => clearTimeout(timer));
+      if (!response.ok) throw new LinearError(`Linear's storage refused the file (HTTP ${response.status})`);
+      return file.assetUrl;
     },
 
     /** Issues matching `term`; with an empty term, the open ones assigned to the account. */

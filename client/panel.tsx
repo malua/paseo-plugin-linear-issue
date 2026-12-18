@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
-import { Icon, Loading, Markdown, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, Loading, Markdown, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { z } from "zod";
@@ -12,68 +12,19 @@ import {
   useAddComment,
   useConnection,
   useIssue,
+  useReadOnly,
   useSetLink,
   useUpdateIssue,
   useWorkspaceIssue,
 } from "./data";
+import { Composer } from "./composer";
+import { COMMENT, useDrafts, type Drafts } from "./drafts";
 import { ago } from "./format";
 import { ChoiceModal, IssueSearch } from "./search";
+import { Avatar, makeStyles, type Styles } from "./styles";
 
 export const panelParams = z.object({ identifier: z.string().optional() });
 type Params = z.infer<typeof panelParams>;
-
-type Styles = ReturnType<typeof makeStyles>;
-
-function makeStyles(theme: PluginTheme, compact: boolean) {
-  const c = theme.colors;
-  return {
-    screen: { flex: 1, backgroundColor: c.surface0 },
-    content: {
-      padding: compact ? 16 : 24,
-      gap: 16,
-      maxWidth: 860,
-      width: "100%" as const,
-      alignSelf: "center" as const,
-    },
-    row: { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 },
-    wrap: { flexDirection: "row" as const, flexWrap: "wrap" as const, alignItems: "center" as const, gap: 6 },
-    identifier: { color: c.foregroundMuted, fontSize: 13, fontWeight: "500" as const },
-    title: { color: c.foreground, fontSize: compact ? 20 : 24, fontWeight: "600" as const },
-    muted: { color: c.foregroundMuted, fontSize: 13 },
-    text: { color: c.foreground, fontSize: 14 },
-    heading: { color: c.foreground, fontSize: 15, fontWeight: "600" as const },
-    chip: {
-      flexDirection: "row" as const,
-      alignItems: "center" as const,
-      gap: 6,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: c.border,
-      backgroundColor: c.surface1,
-    },
-    chipText: { color: c.foreground, fontSize: 12 },
-    card: {
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: 8,
-      backgroundColor: c.surface1,
-      padding: 12,
-      gap: 8,
-    },
-    divider: { height: 1, backgroundColor: c.border },
-    iconButton: { padding: 6, borderRadius: 6 },
-    center: {
-      flex: 1,
-      alignItems: "center" as const,
-      justifyContent: "center" as const,
-      padding: 24,
-      gap: 12,
-    },
-    avatar: { width: 20, height: 20, borderRadius: 10, backgroundColor: c.surface2 },
-  };
-}
 
 /** A pull request's state in the colors GitHub uses for it, from the theme. */
 function prColor(status: string, theme: PluginTheme): string {
@@ -134,15 +85,6 @@ function MenuChip({
       </Text>
       <Icon name="ChevronDown" size={12} color={theme.colors.foregroundMuted} />
     </Pressable>
-  );
-}
-
-function Avatar({ styles, url, name }: { styles: Styles; url: string | null; name: string }) {
-  if (url) return <Image source={{ uri: url }} style={styles.avatar} accessibilityLabel={name} />;
-  return (
-    <View style={[styles.avatar, { alignItems: "center", justifyContent: "center" }]}>
-      <Text style={{ fontSize: 10, color: "#fff" }}>{name.slice(0, 1).toUpperCase()}</Text>
-    </View>
   );
 }
 
@@ -217,101 +159,29 @@ function Comment({ comment, styles, theme }: { comment: IssueComment; styles: St
   );
 }
 
-/** A comment box. Cmd or Ctrl+Enter sends on a keyboard. */
-function Composer({
-  theme,
-  styles,
-  value,
-  onChange,
-  placeholder,
-  autoFocus,
-  submit,
-  cancel,
-}: {
-  theme: PluginTheme;
-  styles: Styles;
-  value: string;
-  onChange(text: string): void;
-  placeholder: string;
-  autoFocus?: boolean;
-  submit(): void;
-  cancel?(): void;
-}) {
-  const c = theme.colors;
-  const empty = !value.trim();
-  return (
-    <View style={{ gap: 8 }}>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder}
-        placeholderTextColor={c.foregroundMuted}
-        autoFocus={autoFocus}
-        multiline
-        accessibilityLabel={placeholder}
-        onKeyPress={(event) => {
-          const key = event.nativeEvent as { key: string; metaKey?: boolean; ctrlKey?: boolean };
-          if (key.key === "Enter" && (key.metaKey || key.ctrlKey)) {
-            event.preventDefault?.();
-            if (!empty) submit();
-          }
-        }}
-        style={{
-          minHeight: 64,
-          maxHeight: 240,
-          color: c.foreground,
-          backgroundColor: c.surface0,
-          borderColor: c.border,
-          borderWidth: 1,
-          borderRadius: 6,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          fontSize: 14,
-          textAlignVertical: "top",
-        }}
-      />
-      <View style={[styles.row, { justifyContent: "flex-end" }]}>
-        {cancel ? (
-          <Pressable accessibilityRole="button" style={styles.chip} onPress={cancel}>
-            <Text style={styles.chipText}>Cancel</Text>
-          </Pressable>
-        ) : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: empty }}
-          disabled={empty}
-          onPress={submit}
-          style={[
-            styles.chip,
-            { backgroundColor: c.accent, borderColor: c.accent },
-            empty && { opacity: 0.5 },
-          ]}
-        >
-          <Icon name="Send" size={12} color={c.accentForeground} />
-          <Text style={[styles.chipText, { color: c.accentForeground }]}>{cancel ? "Reply" : "Comment"}</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 /** A comment with its replies, and a box to reply in the thread. */
 function Thread({
   root,
   replies,
   styles,
   theme,
+  hostId,
+  drafts,
+  readOnly,
   send,
 }: {
   root: IssueComment;
   replies: IssueComment[];
   styles: Styles;
   theme: PluginTheme;
+  hostId: string;
+  drafts: Drafts;
+  readOnly: boolean;
   send(body: string, parentId: string, restore: (body: string) => void): void;
 }) {
-  // null: no reply box
-  const [reply, setReply] = useState<string | null>(null);
-  const canReply = !root.id.startsWith(PENDING);
+  // the reply box is open while it has a draft, even an empty one
+  const reply = drafts.get(root.id);
+  const canReply = !readOnly && !root.id.startsWith(PENDING);
   return (
     <View style={styles.card}>
       <Comment comment={root} styles={styles} theme={theme} />
@@ -322,26 +192,27 @@ function Thread({
           ))}
         </View>
       ) : null}
-      {reply !== null ? (
+      {canReply && reply !== undefined ? (
         <Composer
           theme={theme}
           styles={styles}
+          hostId={hostId}
           value={reply}
-          onChange={setReply}
+          onChange={(text) => drafts.set(root.id, text)}
           placeholder="Reply…"
           autoFocus
-          cancel={() => setReply(null)}
+          cancel={() => drafts.set(root.id, undefined)}
           submit={() => {
             const body = reply.trim();
-            setReply(null);
+            drafts.set(root.id, undefined);
             // a failed reply comes back into a reopened box
-            send(body, root.id, (failed) => setReply((current) => (current ? current : failed)));
+            send(body, root.id, (failed) => drafts.restore(root.id, failed));
           }}
         />
       ) : canReply ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => setReply("")}
+          onPress={() => drafts.set(root.id, "")}
           style={{ alignSelf: "flex-start" }}
         >
           <Text style={[styles.muted, { color: theme.colors.accent }]}>Reply</Text>
@@ -356,15 +227,19 @@ function Comments({
   hostId,
   styles,
   theme,
+  drafts,
+  readOnly,
 }: {
   issue: Issue;
   hostId: string;
   styles: Styles;
   theme: PluginTheme;
+  drafts: Drafts;
+  readOnly: boolean;
 }) {
   const toast = useToast();
   const add = useAddComment(hostId, issue);
-  const [draft, setDraft] = useState("");
+  const draft = drafts.get(COMMENT) ?? "";
   const ids = new Set(issue.comments.map((comment) => comment.id));
   // a reply to a comment that isn't listed shows as a comment of its own
   const roots = issue.comments.filter((comment) => !comment.parentId || !ids.has(comment.parentId));
@@ -390,24 +265,32 @@ function Comments({
             replies={repliesTo(comment.id)}
             styles={styles}
             theme={theme}
+            hostId={hostId}
+            drafts={drafts}
+            readOnly={readOnly}
             send={send}
           />
         ))
       ) : (
         <Text style={styles.muted}>No comments yet.</Text>
       )}
-      <Composer
-        theme={theme}
-        styles={styles}
-        value={draft}
-        onChange={setDraft}
-        placeholder="Leave a comment…"
-        submit={() => {
-          const body = draft.trim();
-          setDraft("");
-          send(body, undefined, (failed) => setDraft((current) => (current ? current : failed)));
-        }}
-      />
+      {readOnly ? (
+        <Text style={styles.muted}>Read-only is on in Settings: comments and changes are turned off.</Text>
+      ) : (
+        <Composer
+          theme={theme}
+          styles={styles}
+          hostId={hostId}
+          value={draft}
+          onChange={(text) => drafts.set(COMMENT, text || undefined)}
+          placeholder="Leave a comment… (@ to mention)"
+          submit={() => {
+            const body = draft.trim();
+            drafts.set(COMMENT, undefined);
+            send(body, undefined, (failed) => drafts.restore(COMMENT, failed));
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -417,6 +300,7 @@ function IssueView({
   hostId,
   styles,
   theme,
+  drafts,
   refreshing,
   refresh,
   changeLink,
@@ -425,6 +309,7 @@ function IssueView({
   hostId: string;
   styles: Styles;
   theme: PluginTheme;
+  drafts: Drafts;
   refreshing: boolean;
   refresh(): void;
   changeLink(): void;
@@ -432,6 +317,7 @@ function IssueView({
   const toast = useToast();
   const open = (url: string) => void openExternalUrl(url).catch((error) => toast.error(errorMessage(error)));
   const update = useUpdateIssue(hostId, issue);
+  const readOnly = useReadOnly();
   const [menu, setMenu] = useState<"status" | "assignee" | null>(null);
   const change = (input: Parameters<typeof update.mutate>[0]) =>
     update.mutate(input, { onError: (error) => toast.error(errorMessage(error)) });
@@ -443,6 +329,11 @@ function IssueView({
       ? [{ key: "none", label: "Unassign", icon: "UserX", onPress: () => change({ assignee: null }) }]
       : []),
   ];
+  const assigneeLabel = issue.assignee
+    ? issue.assignee.isMe
+      ? `${issue.assignee.name} (you)`
+      : issue.assignee.name
+    : "Unassigned";
   return (
     <View style={styles.content}>
       <View style={[styles.row, { justifyContent: "space-between" }]}>
@@ -487,30 +378,34 @@ function IssueView({
       </Text>
 
       <View style={styles.wrap}>
-        <MenuChip
-          styles={styles}
-          theme={theme}
-          color={issue.state.color}
-          label={issue.state.name}
-          hint="Change the status"
-          busy={update.isPending}
-          onPress={() => setMenu("status")}
-        />
+        {readOnly ? (
+          <Chip styles={styles} color={issue.state.color}>
+            {issue.state.name}
+          </Chip>
+        ) : (
+          <MenuChip
+            styles={styles}
+            theme={theme}
+            color={issue.state.color}
+            label={issue.state.name}
+            hint="Change the status"
+            busy={update.isPending}
+            onPress={() => setMenu("status")}
+          />
+        )}
         {issue.priority ? <Chip styles={styles}>{issue.priorityLabel}</Chip> : null}
-        <MenuChip
-          styles={styles}
-          theme={theme}
-          label={
-            issue.assignee
-              ? issue.assignee.isMe
-                ? `${issue.assignee.name} (you)`
-                : issue.assignee.name
-              : "Unassigned"
-          }
-          hint="Change the assignee"
-          busy={update.isPending}
-          onPress={() => setMenu("assignee")}
-        />
+        {readOnly ? (
+          <Chip styles={styles}>{assigneeLabel}</Chip>
+        ) : (
+          <MenuChip
+            styles={styles}
+            theme={theme}
+            label={assigneeLabel}
+            hint="Change the assignee"
+            busy={update.isPending}
+            onPress={() => setMenu("assignee")}
+          />
+        )}
         {issue.project ? <Chip styles={styles}>{issue.project.name}</Chip> : null}
         {issue.labels.map((label) => (
           <Chip key={label.name} styles={styles} color={label.color}>
@@ -571,11 +466,18 @@ function IssueView({
       ) : null}
 
       <View style={styles.divider} />
-      <Comments issue={issue} hostId={hostId} styles={styles} theme={theme} />
+      <Comments
+        issue={issue}
+        hostId={hostId}
+        styles={styles}
+        theme={theme}
+        drafts={drafts}
+        readOnly={readOnly}
+      />
       <ChoiceModal
         theme={theme}
         title="Status"
-        open={menu === "status"}
+        open={!readOnly && menu === "status"}
         onClose={() => setMenu(null)}
         choices={issue.team.states.map((state) => ({
           key: state.id,
@@ -590,7 +492,7 @@ function IssueView({
       <ChoiceModal
         theme={theme}
         title="Assignee"
-        open={menu === "assignee"}
+        open={!readOnly && menu === "assignee"}
         onClose={() => setMenu(null)}
         choices={assigneeChoices}
       />
@@ -618,6 +520,7 @@ export function IssuePanel({
   const connection = useConnection(host.id);
   const query = useIssue(host.id, identifier, { poll: true });
   const setLink = useSetLink(workspaceId);
+  const drafts = useDrafts(tab, identifier ?? "");
   const [changing, setChanging] = useState(false);
   const styles = useMemo(() => makeStyles(theme, layout.compact), [theme, layout.compact]);
   const { setTitle } = tab;
@@ -701,6 +604,7 @@ export function IssuePanel({
         hostId={host.id}
         styles={styles}
         theme={theme}
+        drafts={drafts}
         refreshing={query.isFetching}
         refresh={() => void query.refetch()}
         changeLink={() => setChanging(true)}

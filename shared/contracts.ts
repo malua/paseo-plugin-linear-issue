@@ -126,6 +126,33 @@ export const commentRpc = defineRpc({
   output: z.object({ issue: issue.nullable() }),
 });
 
+const member = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** What follows the @ of a mention, like `m.deutsch`. */
+  displayName: z.string(),
+  avatarUrl: z.string().nullable(),
+});
+export type Member = z.infer<typeof member>;
+
+/** The active people of the Linear workspace, to mention in comments. */
+export const membersRpc = defineRpc({
+  name: "linear-issue.members",
+  input: z.object({}),
+  output: z.object({ members: z.array(member) }),
+});
+
+/**
+ * Stores a file in Linear's storage for a comment. The input is one framed `Uint8Array`
+ * (`shared/upload.ts`): binary only crosses as the whole input. Returns the file's address, which
+ * works only in Linear content and with a key.
+ */
+export const uploadRpc = defineRpc({
+  name: "linear-issue.upload",
+  input: z.instanceof(Uint8Array),
+  output: z.object({ url: z.string() }),
+});
+
 const found = z.object({
   identifier: z.string(),
   title: z.string(),
@@ -177,6 +204,11 @@ export const preferences = defineSettings({
     autoOpen: z.boolean().default(false),
     /** Show a Link issue pill above the chats of workspaces without an issue. */
     linkPill: z.boolean().default(true),
+    /**
+     * Never change anything in Linear: no status or assignee changes, comments or uploads. The
+     * daemon refuses them, whatever a client sends.
+     */
+    readOnly: z.boolean().default(false),
   }),
 });
 export type Preferences = z.output<typeof preferences.schema>;

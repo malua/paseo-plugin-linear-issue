@@ -1,4 +1,4 @@
-import { usePaseo, useRpc, useWorkspace } from "@getpaseo/plugin/client";
+import { usePaseo, useRpc, useSettings, useWorkspace } from "@getpaseo/plugin/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import {
@@ -6,10 +6,15 @@ import {
   connectionRpc,
   issueRpc,
   LINK_KEY,
+  membersRpc,
+  preferences,
   searchRpc,
   updateIssueRpc,
+  uploadRpc,
   type Issue,
 } from "../shared/contracts";
+import { fileMarkdown, frame, MAX_UPLOAD_BYTES } from "../shared/upload";
+import type { PickedFile } from "./web";
 import { workspaceIssue, type WorkspaceIssue } from "../shared/identifier";
 
 // The app shares one query cache between its plugins and hosts: keys start with the host.
@@ -17,7 +22,43 @@ export const keys = {
   connection: (hostId: string) => [hostId, "linear-issue", "connection"],
   issue: (hostId: string, identifier: string) => [hostId, "linear-issue", "issue", identifier],
   search: (hostId: string, query: string) => [hostId, "linear-issue", "search", query],
+  members: (hostId: string) => [hostId, "linear-issue", "members"],
 };
+
+/**
+ * True while Read-only is on, and until the setting is known: the controls that change Linear stay
+ * hidden rather than flash. The daemon refuses changes on its own too.
+ */
+export function useReadOnly(): boolean {
+  const settings = useSettings(preferences);
+  return settings.status !== "ready" || settings.values.readOnly;
+}
+
+/** The people to mention, fetched the first time someone types an @. */
+export function useMembers(hostId: string, enabled: boolean) {
+  const read = useRpc(membersRpc);
+  return useQuery({
+    queryKey: keys.members(hostId),
+    queryFn: async () => (await read({})).members,
+    enabled,
+    staleTime: 10 * 60_000,
+  });
+}
+
+/** Stores a file in Linear and returns the markdown that shows it in a comment. */
+export function useUpload() {
+  const upload = useRpc(uploadRpc);
+  return useCallback(
+    async (file: PickedFile) => {
+      if (file.size > MAX_UPLOAD_BYTES)
+        throw new Error(`${file.name} is larger than ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`);
+      const meta = { filename: file.name, contentType: file.type };
+      const { url } = await upload(frame(meta, await file.bytes()));
+      return fileMarkdown(meta, url);
+    },
+    [upload],
+  );
+}
 
 /** How often an open issue is fetched again. */
 const ISSUE_POLL_MS = 60_000;
