@@ -12,6 +12,7 @@ import {
   useAddComment,
   useConnection,
   useIssue,
+  useReact,
   useReadOnly,
   useSetLink,
   useUpdateIssue,
@@ -20,6 +21,7 @@ import {
 import { Composer } from "./composer";
 import { COMMENT, useDrafts, useLocalDrafts, type Drafts } from "./drafts";
 import { ago } from "./format";
+import { Reactions } from "./reactions";
 import { ChoiceModal, IssueSearch } from "./search";
 import { Avatar, makeStyles, type Styles } from "./styles";
 
@@ -141,7 +143,21 @@ function Body({ markdown, theme }: { markdown: string; theme: PluginTheme }) {
   );
 }
 
-function Comment({ comment, styles, theme }: { comment: IssueComment; styles: Styles; theme: PluginTheme }) {
+/** Adds a reaction to a comment, or takes yours back. */
+type ReactTo = (commentId: string, emoji: string, on: boolean) => void;
+
+function Comment({
+  comment,
+  styles,
+  theme,
+  react,
+}: {
+  comment: IssueComment;
+  styles: Styles;
+  theme: PluginTheme;
+  /** Without it, the reactions only show. */
+  react?: ReactTo;
+}) {
   const name = comment.author?.name ?? "Deleted user";
   const pending = comment.id.startsWith(PENDING);
   return (
@@ -155,6 +171,12 @@ function Comment({ comment, styles, theme }: { comment: IssueComment; styles: St
         </Text>
       </View>
       <Body markdown={comment.body} theme={theme} />
+      <Reactions
+        reactions={comment.reactions}
+        styles={styles}
+        theme={theme}
+        react={react && !pending ? (emoji, on) => react(comment.id, emoji, on) : undefined}
+      />
     </View>
   );
 }
@@ -169,6 +191,7 @@ function Thread({
   drafts,
   readOnly,
   send,
+  react,
 }: {
   root: IssueComment;
   replies: IssueComment[];
@@ -178,17 +201,18 @@ function Thread({
   drafts: Drafts;
   readOnly: boolean;
   send(body: string, parentId: string, restore: (body: string) => void): void;
+  react?: ReactTo;
 }) {
   // the reply box is open while it has a draft, even an empty one
   const reply = drafts.get(root.id);
   const canReply = !readOnly && !root.id.startsWith(PENDING);
   return (
     <View style={styles.card}>
-      <Comment comment={root} styles={styles} theme={theme} />
+      <Comment comment={root} styles={styles} theme={theme} react={react} />
       {replies.length ? (
         <View style={{ gap: 12, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: theme.colors.border }}>
           {replies.map((comment) => (
-            <Comment key={comment.id} comment={comment} styles={styles} theme={theme} />
+            <Comment key={comment.id} comment={comment} styles={styles} theme={theme} react={react} />
           ))}
         </View>
       ) : null}
@@ -239,6 +263,10 @@ function Comments({
 }) {
   const toast = useToast();
   const add = useAddComment(hostId, issue);
+  const reaction = useReact(hostId, issue);
+  // each reaction reports its own failure: callbacks given to `mutate` only run for the last one
+  const react: ReactTo = (commentId, emoji, on) =>
+    void reaction.mutateAsync({ commentId, emoji, on }).catch((error) => toast.error(errorMessage(error)));
   const draft = drafts.get(COMMENT) ?? "";
   const ids = new Set(issue.comments.map((comment) => comment.id));
   // a reply to a comment that isn't listed shows as a comment of its own
@@ -269,6 +297,7 @@ function Comments({
             drafts={drafts}
             readOnly={readOnly}
             send={send}
+            react={readOnly ? undefined : react}
           />
         ))
       ) : (

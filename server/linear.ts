@@ -1,4 +1,5 @@
 import type { FoundIssue, Issue, IssueState, Member } from "../shared/contracts";
+import { groupReactions, sameEmoji } from "../shared/reactions";
 import type { UploadMeta } from "../shared/upload";
 
 const ENDPOINT = "https://api.linear.app/graphql";
@@ -28,7 +29,10 @@ const ISSUE_FIELDS = `
   labels(first: 50) { nodes { name color } }
   attachments(first: 100) { nodes { title subtitle url sourceType metadata } }
   comments(first: 250) {
-    nodes { id body createdAt editedAt user { ${USER} } botActor { name avatarUrl } parent { id } }
+    nodes {
+      id body createdAt editedAt user { ${USER} } botActor { name avatarUrl } parent { id }
+      reactions { emoji createdAt user { id name } externalUser { name } }
+    }
   }
 `;
 
@@ -45,6 +49,14 @@ interface RawAttachment {
   metadata: Record<string, unknown> | null;
 }
 
+interface RawReaction {
+  emoji: string;
+  createdAt: string;
+  user: { id: string; name: string } | null;
+  /** Someone who reacted from another app, like Slack. */
+  externalUser: { name: string } | null;
+}
+
 interface RawIssue extends Omit<Issue, "team" | "assignee" | "labels" | "attachments" | "comments"> {
   team: { key: string; name: string; states: { nodes: RawState[] } };
   assignee: (RawUser & { id: string }) | null;
@@ -59,6 +71,7 @@ interface RawIssue extends Omit<Issue, "team" | "assignee" | "labels" | "attachm
       user: RawUser | null;
       botActor: RawUser | null;
       parent: { id: string } | null;
+      reactions: RawReaction[];
     }[];
   };
 }
@@ -183,6 +196,38 @@ export function linear(apiKey: string, request: typeof fetch = fetch) {
       if (!data.commentCreate.success) throw new LinearError("Linear didn't save the comment");
     },
 
+    /**
+     * Reacts to a comment, or takes the account's own reaction back. Linear keeps one reaction per
+     * person and emoji, so adding it twice is fine, and one that is already gone needs nothing.
+     */
+    async react(commentId: string, emoji: string, on: boolean): Promise<void> {
+      if (on) {
+        const data = await graphql<{ reactionCreate: { success: boolean } }>(
+          "mutation($input: ReactionCreateInput!) { reactionCreate(input: $input) { success } }",
+          { input: { commentId, emoji } },
+        );
+        if (!data.reactionCreate.success) throw new LinearError("Linear didn't save the reaction");
+        return;
+      }
+      const { comment, viewer } = await graphql<{
+        comment: { reactions: { id: string; emoji: string; user: { id: string } | null }[] };
+        viewer: { id: string };
+      }>("query($id: String!) { comment(id: $id) { reactions { id emoji user { id } } } viewer { id } }", {
+        id: commentId,
+      });
+      // an admin's key could delete other people's reactions too: only the account's own go
+      const own = comment.reactions.filter(
+        (reaction) => reaction.user?.id === viewer.id && sameEmoji(reaction.emoji, emoji),
+      );
+      for (const { id } of own) {
+        const data = await graphql<{ reactionDelete: { success: boolean } }>(
+          "mutation($id: String!) { reactionDelete(id: $id) { success } }",
+          { id },
+        );
+        if (!data.reactionDelete.success) throw new LinearError("Linear didn't remove the reaction");
+      }
+    },
+
     /** The workspace's active people, without integrations, by name. */
     async members(): Promise<Member[]> {
       const data = await graphql<{
@@ -279,6 +324,15 @@ export function toIssue(raw: RawIssue, viewerId: string): Issue {
         editedAt: comment.editedAt,
         author: comment.user ?? comment.botActor,
         parentId: comment.parent?.id ?? null,
+        reactions: groupReactions(
+          [...comment.reactions]
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+            .map(({ emoji, user, externalUser }) => ({
+              emoji,
+              name: user?.name ?? externalUser?.name ?? "Deleted user",
+              isMe: !!viewerId && user?.id === viewerId,
+            })),
+        ),
       }))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
   };

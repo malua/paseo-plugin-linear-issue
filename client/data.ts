@@ -8,11 +8,13 @@ import {
   LINK_KEY,
   membersRpc,
   preferences,
+  reactRpc,
   searchRpc,
   updateIssueRpc,
   uploadRpc,
   type Issue,
 } from "../shared/contracts";
+import { withReaction } from "../shared/reactions";
 import { fileMarkdown, frame, MAX_UPLOAD_BYTES } from "../shared/upload";
 import type { PickedFile } from "./web";
 import { workspaceIssue, type WorkspaceIssue } from "../shared/identifier";
@@ -20,7 +22,8 @@ import { workspaceIssue, type WorkspaceIssue } from "../shared/identifier";
 // The app shares one query cache between its plugins and hosts: keys start with the host.
 export const keys = {
   connection: (hostId: string) => [hostId, "linear-issue", "connection"],
-  issue: (hostId: string, identifier: string) => [hostId, "linear-issue", "issue", identifier],
+  // the 2 leaves behind issues an open app cached before comments had reactions
+  issue: (hostId: string, identifier: string) => [hostId, "linear-issue", "issue", 2, identifier],
   search: (hostId: string, query: string) => [hostId, "linear-issue", "search", query],
   members: (hostId: string) => [hostId, "linear-issue", "members"],
 };
@@ -187,6 +190,7 @@ export function useAddComment(hostId: string, issue: Issue) {
                   editedAt: null,
                   author: { name: me, avatarUrl: null },
                   parentId: parentId ?? null,
+                  reactions: [],
                 },
               ],
             }
@@ -203,6 +207,46 @@ export function useAddComment(hostId: string, issue: Issue) {
     },
     onSuccess: (updated) => {
       if (updated) queries.setQueryData(key, updated);
+    },
+  });
+}
+
+/**
+ * Adds a reaction to a comment, or takes yours back. It shows at once; a failure undoes only that
+ * reaction. Several in a row reach Linear one after the other, and only the last answer is shown,
+ * since the earlier ones don't have the later reactions yet.
+ */
+export function useReact(hostId: string, issue: Issue) {
+  const send = useRpc(reactRpc);
+  const queries = useQueryClient();
+  const me = useConnection(hostId).data?.viewer?.name ?? "You";
+  const key = keys.issue(hostId, issue.identifier);
+  const mutationKey = [...key, "react"];
+  const show = (commentId: string, emoji: string, on: boolean) =>
+    queries.setQueryData<Issue | null>(key, (current) =>
+      current
+        ? {
+            ...current,
+            comments: current.comments.map((comment) =>
+              comment.id === commentId
+                ? { ...comment, reactions: withReaction(comment.reactions, emoji, on, me) }
+                : comment,
+            ),
+          }
+        : current,
+    );
+  return useMutation({
+    mutationKey,
+    scope: { id: mutationKey.join("/") },
+    mutationFn: async (input: { commentId: string; emoji: string; on: boolean }) =>
+      (await send({ identifier: issue.identifier, ...input })).issue,
+    onMutate: async ({ commentId, emoji, on }) => {
+      await queries.cancelQueries({ queryKey: key });
+      show(commentId, emoji, on);
+    },
+    onError: (_error, { commentId, emoji, on }) => show(commentId, emoji, !on),
+    onSuccess: (updated) => {
+      if (updated && queries.isMutating({ mutationKey }) === 1) queries.setQueryData(key, updated);
     },
   });
 }

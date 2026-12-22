@@ -42,6 +42,15 @@ const user = z.object({ name: z.string(), avatarUrl: z.string().nullable() });
 const state = z.object({ id: z.string(), name: z.string(), color: z.string(), type: z.string() });
 export type IssueState = z.infer<typeof state>;
 
+/** An emoji on a comment and everyone who reacted with it. */
+const reaction = z.object({
+  /** Linear's name for it, like `+1`, or that of an emoji the workspace added. */
+  emoji: z.string(),
+  /** `isMe` marks the API key's account. */
+  by: z.array(z.object({ name: z.string(), isMe: z.boolean() })),
+});
+export type Reaction = z.infer<typeof reaction>;
+
 const comment = z.object({
   id: z.string(),
   body: z.string(),
@@ -51,6 +60,7 @@ const comment = z.object({
   author: user.nullable(),
   /** The comment this one answers, for threads. */
   parentId: z.string().nullable(),
+  reactions: z.array(reaction),
 });
 export type IssueComment = z.infer<typeof comment>;
 
@@ -122,6 +132,22 @@ export const commentRpc = defineRpc({
     identifier: z.string().min(1),
     body: z.string().trim().min(1),
     parentId: z.string().optional(),
+  }),
+  output: z.object({ issue: issue.nullable() }),
+});
+
+/**
+ * Reacts to a comment as the API key's account, or takes its reaction back when `on` is false.
+ * Returns the issue as it is afterwards.
+ */
+export const reactRpc = defineRpc({
+  name: "linear-issue.comment.react",
+  input: z.object({
+    identifier: z.string().min(1),
+    commentId: z.string().min(1),
+    /** Linear's name for the emoji, or the emoji itself. */
+    emoji: z.string().min(1),
+    on: z.boolean(),
   }),
   output: z.object({ issue: issue.nullable() }),
 });
@@ -205,8 +231,8 @@ export const preferences = defineSettings({
     /** Show a Link issue pill above the chats of workspaces without an issue. */
     linkPill: z.boolean().default(true),
     /**
-     * Never change anything in Linear: no status or assignee changes, comments or uploads. The
-     * daemon refuses them, whatever a client sends.
+     * Never change anything in Linear: no status or assignee changes, comments, reactions or
+     * uploads. The daemon refuses them, whatever a client sends.
      */
     readOnly: z.boolean().default(false),
     /**

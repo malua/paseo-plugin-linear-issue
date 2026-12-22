@@ -6,6 +6,7 @@ import {
   issueRpc,
   membersRpc,
   preferences,
+  reactRpc,
   removeKeyRpc,
   saveKeyRpc,
   searchRpc,
@@ -141,6 +142,13 @@ export default function contribute(server: PluginServerContext) {
     const id = identifier.toUpperCase();
     await client.comment(id, body, parentId);
     return { issue: await client.issue(id) };
+  });
+
+  server.handle(reactRpc, async ({ identifier, commentId, emoji, on }) => {
+    const client = linear(await requireKey());
+    await requireWritable();
+    await client.react(commentId, emoji, on);
+    return { issue: await client.issue(identifier.toUpperCase()) };
   });
 
   server.handle(searchRpc, async ({ query }) => ({

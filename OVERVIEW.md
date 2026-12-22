@@ -12,6 +12,10 @@ once. The box at the end of the activity comments on the issue, and **Reply** un
 answers in it, in Linear's markdown; Cmd or Ctrl+Enter sends. A comment shows right away and stays
 dimmed until Linear has it; one Linear refuses goes back into its box.
 
+Emoji reactions show under each comment with their counts, yours outlined. Pressing one adds yours or
+takes it back, and the smiley button picks another emoji; hovering over one, or holding it on a
+phone, names who reacted.
+
 Typing `@` in a comment box suggests people of your Linear workspace; the arrow keys and Enter or Tab
 pick one, Escape closes the list. Linear notifies the person mentioned. On the desktop app and in
 browsers, the paperclip attaches files, and files pasted into or dropped on the box are attached too:
@@ -68,7 +72,7 @@ pane beside it. On a phone it opens over the chat. **Open it on its own**, off b
 issue tab in the background the first time a workspace with an issue shows a chat, once per
 workspace: a tab you close stays closed. **Offer to link an issue**, on by default, shows the Link
 issue pill. **Read-only**, off by default, stops every change in Linear: no status or assignee
-changes, comments or files. The daemon refuses them whichever app asks, so it also holds when the key
+changes, comments, reactions or files. The daemon refuses them whichever app asks, so it also holds when the key
 is shared, for example with agents. Linking a workspace to an issue still works, since that changes
 only the workspace. The Command Center's **Open this workspace's Linear issue** opens the tab any time.
 
@@ -86,6 +90,8 @@ metadata, so every device sees it. The workspaces whose tab was opened on its ow
 time.
 
 - Comments can't be edited or deleted here.
+- Emoji your Linear workspace added, and rare ones, show as their `:name:`. The picker has the common
+  emoji only, and reactions on the issue itself aren't shown.
 - Files can't be attached in the iOS and Android apps, and a file may be 20 MB at most.
 - A mentioned person is notified only when the text after `@` is their Linear user name, which the
   suggestions fill in.

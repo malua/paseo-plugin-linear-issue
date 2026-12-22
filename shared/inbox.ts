@@ -1,5 +1,6 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { emoji } from "./emoji";
 
 /**
  * Which notifications to list, as Linear's inbox splits them: the inbox (one per group of related
@@ -132,60 +133,6 @@ function humanize(name: string): string {
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .toLowerCase()
     .trim();
-}
-
-const EMOJI: Record<string, string> = {
-  thumbsup: "👍",
-  "+1": "👍",
-  thumbsdown: "👎",
-  "-1": "👎",
-  heart: "❤️",
-  tada: "🎉",
-  pray: "🙏",
-  eyes: "👀",
-  rocket: "🚀",
-  fire: "🔥",
-  joy: "😂",
-  smile: "😄",
-  grinning: "😀",
-  laughing: "😆",
-  sweat_smile: "😅",
-  thinking_face: "🤔",
-  face_with_peeking_eye: "🫣",
-  clap: "👏",
-  raised_hands: "🙌",
-  ok_hand: "👌",
-  white_check_mark: "✅",
-  heavy_check_mark: "✔️",
-  x: "❌",
-  warning: "⚠️",
-  100: "💯",
-  muscle: "💪",
-  wave: "👋",
-  slightly_smiling_face: "🙂",
-  upside_down_face: "🙃",
-  cry: "😢",
-  sob: "😭",
-  scream: "😱",
-  sunglasses: "😎",
-  star: "⭐",
-  sparkles: "✨",
-  bug: "🐛",
-  zap: "⚡",
-  point_up: "☝️",
-  saluting_face: "🫡",
-  melting_face: "🫠",
-  heart_eyes: "😍",
-  partying_face: "🥳",
-  see_no_evil: "🙈",
-  skull: "💀",
-  rotating_light: "🚨",
-};
-
-/** A reaction's emoji, or its `:name:` when it isn't one of the common ones. */
-export function emoji(name: string | null): string {
-  if (!name) return "";
-  return EMOJI[name] ?? `:${name}:`;
 }
 
 /** Rules from the most specific to the most general; the first match describes the event. */
